@@ -1,0 +1,31 @@
+PSP TURING PANEL 7.0.22 - ATAJOS
+
+CATEGORIAS
+Ctrl+1 Inicio
+Ctrl+2 Musica
+Ctrl+3 Juego
+Ctrl+4 Sistema
+Ctrl+5 Fecha
+Ctrl+6 Ajustes
+Ctrl+7 Fotos
+Ctrl+8 Herramientas
+Ctrl+9 Recordatorios
+
+IDIOMA
+Ctrl+0 alterna Español / English.
+
+FOTOS
+Ctrl+Alt+F seleccionar carpeta; Ctrl+Alt+O abrir carpeta.
+Ctrl+Alt+P pausa; Ctrl+Alt+G siguiente; Ctrl+Alt+H anterior.
+Arrastra JPG, PNG, WEBP o GIF a Fotos junto a main.py.
+
+RECORDATORIOS
+Arrastra TXT o MD a Recordatorios junto a main.py.
+Ctrl+Shift+Arriba/Abajo selecciona nota.
+Ctrl+Alt+Enter marca cumplido/pendiente.
+Ctrl+Alt+N crea una nota; Ctrl+Alt+O abre la carpeta.
+
+NAVEGACION
+Ctrl+Shift+Izquierda/Derecha cambia categoría (en Ajustes cambia el valor).
+Ctrl+Shift+Arriba/Abajo recorre opciones.
+Ctrl+Alt+Enter aceptar; Ctrl+Alt+Esc volver a Inicio.
