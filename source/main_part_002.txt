@@ -1,0 +1,250 @@
+}
+
+
+def load_settings():
+    data = DEFAULT_SETTINGS.copy()
+    try:
+        with open(SETTINGS_PATH, "r", encoding="utf-8-sig") as handle:
+            raw = json.load(handle)
+        if isinstance(raw, dict):
+            if raw.get("language") in ("es", "en"):
+                data["language"] = raw["language"]
+            if raw.get("time_format") in ("12h", "24h"):
+                data["time_format"] = raw["time_format"]
+            for key in ("show_seconds", "power_saving", "show_media", "lid_mode", "background_enabled"):
+                if isinstance(raw.get(key), bool):
+                    data[key] = raw[key]
+            if isinstance(raw.get("brightness"), int):
+                data["brightness"] = max(5, min(100, raw["brightness"]))
+            if isinstance(raw.get("background_folder"), str) and raw["background_folder"].strip():
+                saved_folder = os.path.abspath(os.path.expanduser(raw["background_folder"].strip()))
+                # La ruta anterior era Pictures\PSP Turing Fondos. Migra el valor
+                # predeterminado, pero conserva cualquier carpeta personalizada del usuario.
+                if os.path.normcase(saved_folder) == os.path.normcase(os.path.abspath(legacy_image_folder())):
+                    saved_folder = default_image_folder()
+                data["background_folder"] = saved_folder
+            if isinstance(raw.get("background_interval"), int):
+                data["background_interval"] = max(10, min(600, raw["background_interval"]))
+    except (OSError, ValueError, TypeError):
+        pass
+    return data
+
+
+def keep_system_awake(enable=True):
+    """Evita suspension por inactividad; no sustituye la configuracion de tapa cerrada."""
+    if os.name != "nt":
+        return
+    try:
+        flags = 0x80000000 | (0x00000001 if enable else 0)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        logging.exception("No se pudo actualizar el estado de energia")
+
+
+def save_settings(settings):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    temp_path = SETTINGS_PATH + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as handle:
+        json.dump(settings, handle, ensure_ascii=False, indent=2)
+    os.replace(temp_path, SETTINGS_PATH)
+
+
+def default_finances():
+    return {
+        "accounts": [
+            {"name": "Nu", "balance": 0},
+            {"name": "Didi", "balance": 0},
+            {"name": "Revolut", "balance": 0},
+        ],
+        "investments": [
+            {"name": "CETES", "capital": 0, "annual_rate": 0, "due_date": ""},
+            {"name": "Otra inversion", "capital": 0, "annual_rate": 0, "due_date": ""},
+        ],
+    }
+
+
+def load_finances():
+    data = default_finances()
+    try:
+        with open(FINANCE_PATH, "r", encoding="utf-8-sig") as handle:
+            raw = json.load(handle)
+        if isinstance(raw, dict):
+            if isinstance(raw.get("accounts"), list):
+                data["accounts"] = raw["accounts"]
+            if isinstance(raw.get("investments"), list):
+                data["investments"] = raw["investments"]
+    except (OSError, ValueError, TypeError):
+        pass
+    return data
+
+
+def finance_summary(data):
+    accounts_total = 0.0
+    invested = 0.0
+    annual_yield = 0.0
+    for row in data.get("accounts", []):
+        try:
+            accounts_total += max(0.0, float(row.get("balance", 0)))
+        except (AttributeError, TypeError, ValueError):
+            continue
+    for row in data.get("investments", []):
+        try:
+            capital = max(0.0, float(row.get("capital", 0)))
+            rate = max(0.0, float(row.get("annual_rate", 0)))
+            invested += capital
+            annual_yield += capital * rate / 100.0
+        except (AttributeError, TypeError, ValueError):
+            continue
+    return accounts_total, invested, annual_yield
+
+
+def open_finance_file():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    if not os.path.exists(FINANCE_PATH):
+        with open(FINANCE_PATH, "w", encoding="utf-8") as handle:
+            json.dump(default_finances(), handle, ensure_ascii=False, indent=2)
+    try:
+        if os.name == "nt":
+            try:
+                os.startfile(FINANCE_PATH)
+            except Exception:
+                subprocess.Popen(["notepad.exe", FINANCE_PATH], close_fds=True)
+        else:
+            return False
+        return True
+    except Exception:
+        logging.exception("No se pudo abrir el archivo local de finanzas")
+        return False
+
+
+def documents_folder():
+    """Resuelve Documentos incluso si Windows lo redirigio a OneDrive."""
+    if os.name == "nt":
+        try:
+            buffer = ctypes.create_unicode_buffer(32768)
+            result = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)  # CSIDL_PERSONAL
+            if result == 0 and buffer.value:
+                return buffer.value
+        except Exception:
+            logging.exception("No se pudo resolver la carpeta Documentos de Windows")
+    return os.path.join(os.path.expanduser("~"), "Documents")
+
+
+def default_reminders_folder():
+    return os.path.join(APP_ROOT, "Recordatorios")
+
+
+def _copy_legacy_files(source, destination, allowed_extensions=None):
+    """Copia sin borrar ni sobrescribir archivos antiguos del usuario."""
+    if not os.path.isdir(source):
+        return
+    try:
+        with os.scandir(source) as entries:
+            for entry in entries:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                if allowed_extensions and os.path.splitext(entry.name)[1].lower() not in allowed_extensions:
+                    continue
+                target = os.path.join(destination, entry.name)
+                if os.path.exists(target):
+                    continue
+                try:
+                    shutil_module.copy2(entry.path, target)
+                except OSError:
+                    logging.exception("No se pudo migrar el archivo antiguo: %s", entry.path)
+    except OSError:
+        logging.exception("No se pudo revisar la carpeta antigua: %s", source)
+
+
+def ensure_user_folders():
+    photos = default_image_folder()
+    reminders = default_reminders_folder()
+    try:
+        os.makedirs(photos, exist_ok=True)
+        os.makedirs(reminders, exist_ok=True)
+        # Migracion no destructiva desde las ubicaciones usadas por versiones previas.
+        _copy_legacy_files(legacy_image_folder(), photos, {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif"})
+        _copy_legacy_files(os.path.join(documents_folder(), "PSP Turing Recordatorios"), reminders, {".txt", ".md", ".json"})
+    except OSError:
+        logging.exception("No se pudieron preparar las carpetas Fotos/Recordatorios")
+
+
+def open_user_folder(folder):
+    try:
+        os.makedirs(folder, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(folder)
+            return True
+    except Exception:
+        logging.exception("No se pudo abrir la carpeta: %s", folder)
+    return False
+
+
+def reminder_status_path():
+    # Se guarda junto a las notas para que los estados sobrevivan a una desinstalacion limpia.
+    return os.path.join(default_reminders_folder(), ".estado_recordatorios.json")
+
+
+def load_reminder_status():
+    try:
+        with open(reminder_status_path(), "r", encoding="utf-8-sig") as handle:
+            data = json.load(handle)
+        if isinstance(data, dict):
+            return {str(k): bool(v) for k, v in data.items()}
+    except (OSError, ValueError, TypeError):
+        pass
+    return {}
+
+
+def save_reminder_status(status):
+    folder = default_reminders_folder()
+    os.makedirs(folder, exist_ok=True)
+    target = reminder_status_path()
+    temp = target + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(status, handle, ensure_ascii=False, indent=2)
+    os.replace(temp, target)
+
+
+def scan_reminders(folder, status):
+    """Escaneo liviano de nombres/fechas; solo se invoca mientras Recordatorios esta abierto."""
+    items = []
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                ext = os.path.splitext(entry.name)[1].lower()
+                if ext not in (".txt", ".md"):
+                    continue
+                try:
+                    stat = entry.stat(follow_symlinks=False)
+                    path = os.path.abspath(entry.path)
+                    key = os.path.normcase(path)
+                    items.append({
+                        "name": entry.name,
+                        "path": path,
+                        "key": key,
+                        "mtime_ns": getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1_000_000_000)),
+                        "size": stat.st_size,
+                        "done": bool(status.get(key, False)),
+                    })
+                except OSError:
+                    continue
+                if len(items) >= 150:
+                    break
+    except OSError:
+        logging.exception("No se pudo leer la carpeta de recordatorios: %s", folder)
+    items.sort(key=lambda row: (row["done"], row["name"].lower()))
+    return items
+
+
+def read_reminder_text(path, limit=1800):
+    if not path:
+        return ""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(16 * 1024)
+        try:
+            text = raw.decode("utf-8-sig")
