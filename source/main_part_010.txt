@@ -1,0 +1,864 @@
+    x1, y1, x2, y2 = xy
+    draw.rounded_rectangle(xy, radius=9, fill=CARD, outline=(63, 67, 75), width=1)
+    draw.text((x1 + 12, y1 + 9), _fit(draw, label.upper(), F_LABEL, x2-x1-24), font=F_LABEL, fill=MUTED)
+    vf = font(value_size, True)
+    value_text = _fit(draw, value, vf, x2-x1-24)
+    box = draw.textbbox((0, 0), value_text, font=vf)
+    draw.text((x1 + 12, y1 + 27), value_text, font=vf, fill=WHITE)
+    if detail:
+        draw.text((x1 + 12, y2 - 20), _fit(draw, detail, F_MICRO, x2-x1-24), font=F_MICRO, fill=SILVER)
+
+
+def _draw_music_strip(draw, media_info, settings, box=(16, 191, 464, 278)):
+    x1, y1, x2, y2 = box
+    draw.rounded_rectangle(box, radius=9, fill=CARD, outline=(63, 67, 75), width=1)
+    draw.rounded_rectangle((x1+10, y1+16, x1+45, y1+54), radius=7, fill=(44, 47, 54), outline=(83, 87, 95), width=1)
+    draw.line((x1+31, y1+23, x1+31, y1+43), fill=WHITE, width=2)
+    draw.line((x1+31, y1+23, x1+38, y1+21), fill=WHITE, width=2)
+    draw.ellipse((x1+22, y1+39, x1+30, y1+47), fill=WHITE)
+    if not settings.get('show_media', True):
+        title, artist, state = 'INFORMACION MUSICAL OCULTA', 'Activa Mostrar musica en Ajustes', 'OFF'
+    else:
+        title = media_info.get('title') or 'REPRODUCE MUSICA EN BRAVE'
+        artist = media_info.get('artist') or 'Los datos apareceran aqui'
+        state = media_info.get('status', 'NONE')
+    draw.text((x1+59, y1+13), _fit(draw, title, F_TRACK, 260), font=F_TRACK, fill=WHITE)
+    draw.text((x1+60, y1+38), _fit(draw, artist, F_ARTIST, 260), font=F_ARTIST, fill=SILVER)
+    state_label = {'PLAYING':'REPRODUCIENDO','PAUSED':'PAUSADO','STOPPED':'DETENIDO','NONE':'SIN SESION','OFF':'OCULTO'}.get(state, 'MULTIMEDIA')
+    draw.ellipse((x1+60, y1+63, x1+67, y1+70), fill=(202,205,210) if state == 'PLAYING' else MUTED)
+    draw.text((x1+74, y1+61), state_label, font=F_MICRO, fill=MUTED)
+    draw.text((x2-114, y1+18), 'PREV   PLAY   NEXT', font=F_MICRO, fill=SILVER)
+    draw.text((x2-110, y1+42), '[B]     [SP]    [N]', font=F_SMALL, fill=WHITE)
+
+
+def _metric_card(draw, xy, label, value, detail, value_size=22):
+    """Tarjeta compacta de tres lineas para Sistema: no superpone cifra y detalle."""
+    x1, y1, x2, y2 = xy
+    draw.rounded_rectangle(xy, radius=8, fill=CARD, outline=(63, 67, 75), width=1)
+    draw.text((x1 + 9, y1 + 5), _fit(draw, label.upper(), F_MICRO, x2-x1-18), font=F_MICRO, fill=MUTED)
+    vf = font(value_size, True)
+    v = _fit(draw, str(value), vf, x2-x1-18)
+    draw.text((x1 + 9, y1 + 17), v, font=vf, fill=WHITE)
+    if detail:
+        draw.text((x1 + 9, y2 - 13), _fit(draw, str(detail), F_MICRO, x2-x1-18), font=F_MICRO, fill=SILVER)
+
+
+def _draw_full_calendar(draw, now):
+    import calendar as _calendar
+    center_text(draw, f"{MONTHS[now.month - 1]} {now.year}", 48, F_PAGE_TITLE, WHITE)
+    labels = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
+    cell_w, cell_h = 54, 25
+    x0, y0 = (W - cell_w * 7) // 2, 91
+    for col, label in enumerate(labels):
+        center_text(draw, label, y0, F_MICRO, MUTED, x0 + col*cell_w + cell_w//2)
+    weeks = _calendar.monthcalendar(now.year, now.month)
+    for row, week in enumerate(weeks):
+        for col, day in enumerate(week):
+            cx = x0 + col*cell_w + cell_w//2
+            cy = y0 + 24 + row*cell_h
+            if day == now.day:
+                draw.rounded_rectangle((cx-15, cy-3, cx+15, cy+19), radius=5, fill=HILITE, outline=SILVER)
+            if day:
+                center_text(draw, str(day), cy, F_SMALL, WHITE if day == now.day else SILVER, cx)
+
+
+def _draw_reminders_page(draw, items, selected_index, selected_text, folder):
+    center_text(draw, "RECORDATORIOS", 48, F_PAGE_TITLE, WHITE)
+    draw.text((20, 72), _fit(draw, folder, F_MICRO, 440), font=F_MICRO, fill=MUTED)
+    draw.rounded_rectangle((14, 91, 202, 254), radius=7, fill=CARD, outline=(63, 67, 75), width=1)
+    draw.text((25, 99), "NOTAS .TXT / .MD", font=F_MICRO, fill=SILVER)
+    if not items:
+        draw.text((25, 135), "SIN RECORDATORIOS", font=F_SMALL, fill=WHITE)
+        draw.text((25, 157), "CTRL+ALT+N CREA UNA NOTA", font=F_MICRO, fill=MUTED)
+    else:
+        visible_count = 6
+        start = max(0, min(selected_index - 2, max(0, len(items) - visible_count)))
+        for row, idx in enumerate(range(start, min(start + visible_count, len(items)))):
+            item = items[idx]
+            yy = 122 + row * 21
+            active = idx == selected_index
+            if active:
+                draw.rounded_rectangle((21, yy - 2, 195, yy + 17), radius=4, fill=HILITE, outline=(95, 99, 108))
+            mark = "✓" if item.get("done") else "○"
+            mark_color = (180, 210, 190) if item.get("done") else SILVER
+            draw.text((28, yy), mark, font=F_SMALL, fill=mark_color)
+            name = os.path.splitext(item.get("name", "Nota"))[0]
+            draw.text((48, yy + 1), _fit(draw, name, F_MICRO, 139), font=F_MICRO, fill=WHITE if active else SILVER)
+    draw.rounded_rectangle((212, 91, 466, 254), radius=7, fill=(18, 20, 24), outline=(63, 67, 75), width=1)
+    if items and 0 <= selected_index < len(items):
+        item = items[selected_index]
+        draw.text((224, 101), _fit(draw, item.get("name", "Recordatorio"), F_SMALL, 230), font=F_SMALL, fill=WHITE)
+        status = "✓ CUMPLIDO" if item.get("done") else "○ PENDIENTE"
+        draw.text((224, 123), status, font=F_MICRO, fill=(180, 210, 190) if item.get("done") else SILVER)
+        lines = wrap_pixel_lines(draw, selected_text, F_MICRO, 226, 8)
+        for line_no, line in enumerate(lines):
+            draw.text((224, 145 + line_no * 13), line, font=F_MICRO, fill=SILVER)
+    else:
+        draw.text((224, 110), "VISTA PREVIA", font=F_SMALL, fill=WHITE)
+        draw.text((224, 137), "Guarda archivos TXT o MD", font=F_MICRO, fill=SILVER)
+        draw.text((224, 153), "en la carpeta Recordatorios.", font=F_MICRO, fill=SILVER)
+        draw.text((224, 184), "El texto aparecera aqui.", font=F_MICRO, fill=MUTED)
+    draw.text((20, 260), "↑/↓ ELEGIR NOTA   ·   ENTER ✓ / PENDIENTE", font=F_MICRO, fill=SILVER)
+
+
+def _draw_full_page(category, item, settings, media, system, finances, message='', now=None, chrono_text='00:00', timer_text='05:00', timer_running=False, timer_remaining=300, clock_background=None, slideshow_status='', chrono_running=False, reminders=None, reminder_selected=0, reminder_text=''):
+    if now is None:
+        now = datetime.now()
+    image = _page_header(category, item, clock_background=clock_background)
+    draw = localized_draw(image)
+
+    if category == 0 and item == 0:
+        date_text = f"{DAYS[now.weekday()]}, {now.day:02d} {MONTHS[now.month - 1]} {now.year}"
+        center_text(draw, date_text, 42, F_DATE, WHITE)
+        time_text, ampm = format_time(now, settings)
+        is_12h = settings['time_format'] == '12h'
+        if settings.get('show_seconds'):
+            clock_size = 74 if is_12h else 80
+        else:
+            clock_size = 96 if is_12h else 106
+        tf = font(clock_size, True)
+        box = draw.textbbox((0, 0), time_text, font=tf)
+        tw = box[2] - box[0]
+        am_width = 0
+        if ampm:
+            ab = draw.textbbox((0, 0), ampm, font=F_AMPM)
+            am_width = ab[2] - ab[0]
+        total = tw + (13 + am_width if ampm else 0)
+        while total > 448 and clock_size > 52:
+            clock_size -= 2
+            tf = font(clock_size, True)
+            box = draw.textbbox((0, 0), time_text, font=tf)
+            tw = box[2] - box[0]
+            total = tw + (13 + am_width if ampm else 0)
+        if ampm:
+            sx = (W - total) // 2
+            time_y = 77 if settings.get('show_seconds') else 70
+            draw.text((sx, time_y), time_text, font=tf, fill=WHITE)
+            am_y = time_y + max(31, int(clock_size * 0.57))
+            draw.text((sx + tw + 13, am_y), ampm, font=F_AMPM, fill=SILVER)
+        else:
+            time_y = 77 if settings.get('show_seconds') else 70
+            center_text(draw, time_text, time_y, tf, WHITE)
+        draw.line((16, 179, 464, 179), fill=LINE, width=1)
+        draw.text((18, 181), 'RELOJ DEL SISTEMA', font=F_MICRO, fill=MUTED)
+        _draw_music_strip(draw, media, settings)
+        draw.text((17, 292), _fit(draw, 'CTRL+1..9 MENU   ·   CTRL+SHIFT + FLECHAS NAVEGAR', F_MICRO, 444), font=F_MICRO, fill=MUTED)
+        draw.text((17, 305), _fit(draw, 'MUSICA: ALT+B/SPACE/N   ·   FOTOS: 7   ·   HERRAMIENTAS: 8   ·   RECORDATORIOS: 9', F_MICRO, 444), font=F_MICRO, fill=SILVER)
+        return image
+
+    if category == 0 and item == 1:
+        center_text(draw, 'RESUMEN DEL EQUIPO', 48, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 82, 232, 168), 'PROCESADOR', f"{system.get('cpu_percent', 0)}%", 'Uso actual de CPU', 31)
+        _large_card(draw, (248, 82, 464, 168), 'MEMORIA RAM', f"{system.get('ram_percent', 0)}%", f"{format_bytes(system.get('ram_used',0))} / {format_bytes(system.get('ram_total',0))}", 31)
+        _large_card(draw, (16, 180, 232, 260), 'RED', system.get('wifi','No disponible'), system.get('ipv4','IP no disponible'), 18)
+        _large_card(draw, (248, 180, 464, 260), 'MUSICA', media.get('status','NONE'), media.get('title','Sin sesion'), 18)
+        _page_footer(draw, 'CTRL+1..9 CATEGORIAS   CTRL+SHIFT+FLECHAS NAVEGAR')
+    elif category == 0 and item == 2:
+        center_text(draw, 'CLIMA', 57, F_PAGE_TITLE, WHITE)
+        center_text(draw, '--°', 91, font(58, True), WHITE)
+        center_text(draw, 'PRONOSTICO PENDIENTE DE CONFIGURACION', 166, F_SMALL, SILVER)
+        _large_card(draw, (16, 202, 232, 266), 'UBICACION', 'WINDOWS', 'Requiere permiso de ubicacion', 19)
+        _large_card(draw, (248, 202, 464, 266), 'PRONOSTICO', 'NO DISPONIBLE', 'Sin proveedor meteorologico conectado', 16)
+        _page_footer(draw, 'EL CLIMA AUTOMATICO AUN NO ESTA CONECTADO EN ESTA VERSION')
+    elif category == 0 and item == 3:
+        account_total, invested, annual_yield = finance_summary(finances)
+        center_text(draw, 'FINANZAS PERSONALES', 53, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 91, 152, 211), 'SALDOS', f"$\{account_total:,.0f}", 'MXN en cuentas', 25)
+        _large_card(draw, (172, 91, 308, 211), 'INVERTIDO', f"$\{invested:,.0f}", 'Capital registrado', 25)
+        _large_card(draw, (328, 91, 464, 211), 'RENDIMIENTO', f"$\{annual_yield:,.0f}", 'Estimado anual bruto', 22)
+        center_text(draw, 'REGISTRO MANUAL LOCAL', 232, F_SMALL, SILVER)
+        _page_footer(draw, 'ENTER ABRE FINANZAS.JSON PARA EDITAR CUENTAS Y TASAS')
+
+    elif category == 1 and item == 0:
+        title = media.get('title') or 'REPRODUCE MUSICA EN BRAVE'
+        artist = media.get('artist') or 'Esperando metadatos de Windows'
+        state = media.get('status', 'NONE')
+        center_text(draw, 'REPRODUCCION ACTUAL', 48, F_SMALL, MUTED)
+        draw.ellipse((190, 71, 290, 171), outline=(105,110,119), width=3)
+        draw.ellipse((222, 103, 258, 139), outline=(75,80,89), width=2)
+        draw.ellipse((237, 118, 243, 124), fill=SILVER)
+        center_text(draw, _fit(draw, title, F_PAGE_TITLE, 440), 183, F_PAGE_TITLE, WHITE)
+        center_text(draw, _fit(draw, artist, F_SUBTITLE, 420), 212, F_SUBTITLE, SILVER)
+        state_label = {'PLAYING':'REPRODUCIENDO','PAUSED':'PAUSADO','STOPPED':'DETENIDO','NONE':'SIN SESION MULTIMEDIA'}.get(state, 'SESION DETECTADA')
+        center_text(draw, state_label, 239, F_SMALL, WHITE if state == 'PLAYING' else MUTED)
+        center_text(draw, 'CTRL+ALT+B  ANTERIOR   ·   CTRL+ALT+SPACE  PLAY/PAUSA   ·   CTRL+ALT+N  SIGUIENTE', 264, F_MICRO, SILVER)
+        _page_footer(draw, 'Atajos multimedia disponibles desde cualquier seccion')
+    elif category == 1 and item == 1:
+        center_text(draw, 'CONTROLES MULTIMEDIA', 53, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 104, 145, 218), 'ANTERIOR', 'CTRL+ALT+B', 'Pista anterior', 13)
+        _large_card(draw, (175, 104, 305, 218), 'PLAY / PAUSA', 'CTRL+ALT+SPACE', 'Reproducir / pausar', 10)
+        _large_card(draw, (335, 104, 464, 218), 'SIGUIENTE', 'CTRL+ALT+N', 'Siguiente pista', 13)
+        center_text(draw, 'Atajos globales: funcionan desde cualquier categoria', 244, F_MICRO, SILVER)
+        _page_footer(draw, 'CTRL+ALT+B ANTERIOR   ·   CTRL+ALT+SPACE PLAY/PAUSA   ·   CTRL+ALT+N SIGUIENTE')
+    elif category == 1 and item == 2:
+        center_text(draw, 'SESION MULTIMEDIA DE WINDOWS', 52, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 88, 464, 153), 'APLICACION', media.get('source') or 'SIN APLICACION DETECTADA', 'Sesion publicada por Windows Media Session', 21)
+        _large_card(draw, (16, 166, 232, 246), 'ESTADO', media.get('status', 'NONE'), 'Estado de reproduccion', 25)
+        _large_card(draw, (248, 166, 464, 246), 'ARTISTA', media.get('artist') or '--', 'Metadatos entregados por la aplicacion', 18)
+
+    elif category == 2 and item == 0:
+        center_text(draw, 'MODO GAMING', 50, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 87, 232, 204), 'CPU', f"{system.get('cpu_percent',0)}%", system.get('cpu_name','PROCESADOR'), 39)
+        _large_card(draw, (248, 87, 464, 204), 'RAM', f"{system.get('ram_percent',0)}%", f"{format_bytes(system.get('ram_used',0))} usados", 39)
+        center_text(draw, 'GPU', 220, F_LABEL, MUTED)
+        center_text(draw, _fit(draw, system.get('gpu_name','No detectada'), F_SMALL, 430), 240, F_SMALL, SILVER)
+        _page_footer(draw, 'NO SE INFORMA FPS SIN UNA FUENTE DE DATOS COMPATIBLE')
+    elif category == 2 and item == 1:
+        center_text(draw, 'RENDIMIENTO DEL EQUIPO', 49, F_PAGE_TITLE, WHITE)
+        draw_meter(draw, 22, 91, 205, 'CPU', int(system.get('cpu_percent',0)), system.get('cpu_name','Procesador'))
+        draw_meter(draw, 253, 91, 205, 'RAM', int(system.get('ram_percent',0)), f"{format_bytes(system.get('ram_used',0))} / {format_bytes(system.get('ram_total',0))}")
+        draw_meter(draw, 22, 188, 436, 'DISCO C:', int(system.get('disk_percent',0)), f"{format_bytes(system.get('disk_free',0))} libres de {format_bytes(system.get('disk_total',0))}")
+        _page_footer(draw, 'LECTURA LOCAL DE WINDOWS; NO SE INYECTA CODIGO EN LOS JUEGOS')
+    elif category == 2 and item == 2:
+        center_text(draw, 'ACCESOS GAMING', 56, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (30, 105, 450, 225), 'HERRAMIENTA', 'ADMINISTRADOR DE TAREAS', 'Pulsa ENTER para abrir el administrador de Windows', 24)
+        _page_footer(draw, 'ENTER ABRE TASKMGR.EXE')
+
+    elif category == 3 and item == 0:
+        center_text(draw, 'ESTADO GENERAL DEL SISTEMA', 48, F_PAGE_TITLE, WHITE)
+        cards = [
+            ((16, 72, 232, 132), 'CPU DEL EQUIPO', f"{system.get('cpu_percent',0)}%", _fit(draw, system.get('cpu_name','PROCESADOR'), F_MICRO, 190), 31),
+            ((248, 72, 464, 132), 'RAM DEL EQUIPO', f"{system.get('ram_percent',0)}%", f"{format_bytes(system.get('ram_used',0))} / {format_bytes(system.get('ram_total',0))}", 31),
+            ((16, 140, 232, 200), 'GPU', system.get('gpu_name','No detectada'), 'Adaptador grafico detectado', 18),
+            ((248, 140, 464, 200), 'DISCO C:', f"{system.get('disk_percent',0)}% OCUPADO", f"{format_bytes(system.get('disk_free',0))} libres / {format_bytes(system.get('disk_total',0))}", 21),
+            ((16, 208, 232, 268), 'ESTE PANEL · RAM / CPU', f"{system.get('app_ram_mb',0.0):.1f} MB", f"CPU del panel: {system.get('app_cpu_percent',0.0):.1f}%", 27),
+            ((248, 208, 464, 268), 'PROGRAMA EN DISCO', f"{format_bytes(system.get('install_size_bytes',0))}", 'Instalacion + entorno + datos', 26),
+        ]
+        for xy, label, value, detail, size in cards:
+            _metric_card(draw, xy, label, value, detail, size)
+        _page_footer(draw, f"{system.get('cpu_name','PROCESADOR')}  ·  {system.get('cores','--')} LOGICOS  ·  MUESTRA CADA 30 S")
+    elif category == 3 and item == 1:
+        ip = str(system.get('ipv4','--'))
+        connected = not (ip.startswith('Sin ') or ip.startswith('127.') or ip in ('--','Buscando...'))
+        center_text(draw, 'RED E INTERNET', 52, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 88, 464, 153), 'WI-FI / RED', system.get('wifi','No disponible'), system.get('hostname',''), 22)
+        _large_card(draw, (16, 166, 232, 244), 'DIRECCION IPv4', ip, 'Direccion local', 23)
+        _large_card(draw, (248, 166, 464, 244), 'ESTADO', 'CONECTADO' if connected else 'SIN RED', 'Deteccion por interfaz local', 23)
+        _page_footer(draw, 'NO MIDE VELOCIDAD NI PING EN ESTA VERSION')
+    elif category == 3 and item == 2:
+        center_text(draw, 'INFORMACION DEL EQUIPO', 52, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (16, 83, 464, 139), 'PROCESADOR', system.get('cpu_name','--'), f"{system.get('cores','--')} procesadores logicos", 17)
+        _large_card(draw, (16, 148, 464, 201), 'NOMBRE DEL EQUIPO', system.get('hostname','--'), system.get('windows','WINDOWS'), 22)
+        _large_card(draw, (16, 210, 232, 263), 'COMPILACION', system.get('build','--'), 'Version de Windows', 19)
+        _large_card(draw, (248, 210, 464, 263), 'TIEMPO ENCENDIDO', system.get('uptime','--'), 'Desde inicio de Windows', 18)
+        _page_footer(draw, 'INFORMACION LOCAL DEL SISTEMA')
+
+    elif category == 4 and item == 0:
+        _draw_full_calendar(draw, now)
+        _page_footer(draw, 'CALENDARIO DEL MES ACTUAL  ·  FECHA DE WINDOWS')
+    elif category == 4 and item == 1:
+        date_text = f"{DAYS[now.weekday()]}, {now.day:02d} {MONTHS[now.month - 1]} {now.year}"
+        center_text(draw, date_text, 66, F_DATE, WHITE)
+        time_text, ampm = format_time(now, settings)
+        if settings.get('show_seconds'):
+            time_font = font(55 if settings['time_format'] == '12h' else 61, True)
+        else:
+            time_font = F_TIME_12 if settings['time_format'] == '12h' else F_TIME
+        center_text(draw, time_text, 119, time_font, WHITE)
+        center_text(draw, ampm, 202, F_SMALL, SILVER)
+        _page_footer(draw, 'FECHA Y HORA TOMADAS DE WINDOWS')
+
+    elif category == 5:
+        names = SUBMENUS[5]
+        values = [
+            '12 HORAS' if settings['time_format']=='12h' else '24 HORAS',
+            'SI' if settings['show_seconds'] else 'NO',
+            f"{settings['brightness']}%",
+            'SI' if settings['show_media'] else 'NO',
+            'ACTIVADO' if settings['power_saving'] else 'DESACTIVADO',
+            'ACTIVADO' if settings.get('lid_mode') else 'DESACTIVADO',
+            'ACTIVADA' if settings.get('background_enabled', True) else 'DESACTIVADA',
+            'ABRIR WINDOWS',
+        ]
+        descriptions = [
+            'Alterna entre formato de 12 y 24 horas con AM/PM',
+            'Activa o desactiva los segundos del reloj',
+            'Brillo de la Turing: pasos de 5%',
+            'Muestra metadatos; la reproduccion de Windows sigue independiente',
+            'Reduce sondeos y refrescos de pantalla',
+            'Mantiene reloj y musica si Windows evita la suspension',
+            'Activa la presentacion dentro de la categoria FOTOS, nunca en Inicio',
+            'Abre fecha y hora de Windows',
+        ]
+        center_text(draw, 'AJUSTES DEL PANEL', 49, F_PAGE_TITLE, WHITE)
+        draw.text((20, 74), 'OPCION', font=F_MICRO, fill=MUTED)
+        draw.text((350, 74), 'VALOR', font=F_MICRO, fill=MUTED)
+        for idx, (label, value, desc) in enumerate(zip(names, values, descriptions)):
+            yy = 81 + idx * 21
+            active = idx == item
+            if active:
+                draw.rounded_rectangle((14, yy - 2, 466, yy + 18), radius=5, fill=HILITE, outline=(112, 116, 124), width=1)
+            draw.text((24, yy + 1), _fit(draw, label.upper(), F_MICRO, 245), font=F_MICRO, fill=WHITE if active else SILVER)
+            box = draw.textbbox((0, 0), value, font=F_MICRO)
+            draw.text((450 - (box[2] - box[0]), yy + 2), value, font=F_MICRO, fill=WHITE if active else SILVER)
+        draw.text((20, 270), _fit(draw, descriptions[item], F_MICRO, 430), font=F_MICRO, fill=SILVER)
+        _page_footer(draw, 'CTRL+SHIFT ↑/↓ ELEGIR   ·   CTRL+SHIFT ←/→ CAMBIAR VALOR   ·   ENTER ACCION')
+
+    elif category == 6 and item == 0:
+        if clock_background is None:
+            center_text(draw, 'AUN NO HAY FOTOS', 105, font(25, True), WHITE)
+            center_text(draw, 'ARRASTRA TUS IMAGENES A LA CARPETA FOTOS', 151, F_SMALL, SILVER)
+            center_text(draw, _fit(draw, default_image_folder(), F_MICRO, 444), 181, F_MICRO, MUTED)
+            center_text(draw, 'JPG  ·  JPEG  ·  PNG  ·  BMP  ·  WEBP  ·  GIF', 207, F_MICRO, SILVER)
+        overlay = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        overlay_draw = ImageDraw.Draw(overlay)
+        overlay_draw.rounded_rectangle((9, 8, 112, 31), radius=6, fill=(7, 9, 13, 172), outline=(170, 175, 184, 145), width=1)
+        overlay_draw.rounded_rectangle((8, 272, 472, 313), radius=7, fill=(7, 9, 13, 188), outline=(150, 155, 164, 145), width=1)
+        image = Image.alpha_composite(image.convert('RGBA'), overlay).convert('RGB')
+        draw = localized_draw(image)
+        draw.text((18, 13), 'FOTOS', font=F_MICRO, fill=WHITE)
+        time_text, ampm = format_time(now, settings)
+        compact_clock = (time_text + (' ' + ampm if ampm else ''))
+        draw.text((18, 278), compact_clock, font=F_SMALL, fill=WHITE)
+        status = message or slideshow_status or 'PRESENTACION EN ESPERA'
+        draw.text((111, 282), _fit(draw, status, F_MICRO, 345), font=F_MICRO, fill=SILVER)
+        controls = 'CTRL+ALT: P PAUSA  ·  G SIGUIENTE  ·  H ANTERIOR  ·  O CARPETA'
+        draw.text((17, 299), _fit(draw, controls, F_MICRO, 444), font=F_MICRO, fill=SILVER)
+    elif category == 6 and item == 1:
+        center_text(draw, 'CARPETA DE FOTOS', 58, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (20, 104, 460, 199), 'UBICACION ACTUAL', settings.get('background_folder', default_image_folder()), 'Formatos: JPG, JPEG, PNG, BMP, WEBP y GIF', 16)
+        center_text(draw, 'ENTER O CTRL+ALT+F PARA ELEGIR OTRA CARPETA', 229, F_MICRO, SILVER)
+        _page_footer(draw, 'EL CARRUSEL SE CARGA SOLO AL ENTRAR EN PRESENTACION')
+    elif category == 6 and item == 2:
+        center_text(draw, 'INTERVALO DE PRESENTACION', 59, F_PAGE_TITLE, WHITE)
+        interval = max(10, min(600, int(settings.get('background_interval', 30))))
+        center_text(draw, f'{interval} SEGUNDOS', 113, font(48, True), WHITE)
+        center_text(draw, 'CTRL+ALT+←/→ PARA CAMBIAR', 194, F_SMALL, SILVER)
+        center_text(draw, 'RANGO: 10 A 600 SEGUNDOS', 220, F_MICRO, MUTED)
+        _page_footer(draw, 'EL CAMBIO SE GUARDA AUTOMATICAMENTE')
+    elif category == 6 and item == 3:
+        center_text(draw, 'PRESENTACION DE FOTOS', 60, F_PAGE_TITLE, WHITE)
+        state = 'PAUSADA' if slideshow_status and 'PAUSA' in slideshow_status else ('ACTIVA' if slideshow_status else 'EN ESPERA')
+        center_text(draw, state, 118, font(45, True), WHITE)
+        center_text(draw, 'ENTER O CTRL+ALT+P PARA PAUSAR / REANUDAR', 203, F_SMALL, SILVER)
+        _page_footer(draw, 'LA PRESENTACION SOLO SE EJECUTA EN FOTOS > PRESENTACION')
+    elif category == 6 and item == 4:
+        center_text(draw, 'SIGUIENTE IMAGEN', 63, F_PAGE_TITLE, WHITE)
+        center_text(draw, 'ENTER PARA AVANZAR UNA FOTO', 133, F_MED, WHITE)
+        center_text(draw, 'VOLVERA AUTOMATICAMENTE A PRESENTACION', 194, F_SMALL, SILVER)
+        _page_footer(draw, 'CTRL+ALT+G TAMBIEN AVANZA A LA SIGUIENTE FOTO')
+    elif category == 6 and item == 5:
+        center_text(draw, 'IMAGEN ANTERIOR', 63, F_PAGE_TITLE, WHITE)
+        center_text(draw, 'ENTER PARA RETROCEDER UNA FOTO', 133, F_MED, WHITE)
+        center_text(draw, 'VOLVERA AUTOMATICAMENTE A PRESENTACION', 194, F_SMALL, SILVER)
+        _page_footer(draw, 'CTRL+ALT+H TAMBIEN MUESTRA LA FOTO ANTERIOR')
+    elif category == 6 and item == 6:
+        center_text(draw, 'CARPETA PARA ENVIAR FOTOS', 58, F_PAGE_TITLE, WHITE)
+        _large_card(draw, (18, 105, 462, 197), 'CARPETA ACTUAL', settings.get('background_folder', default_image_folder()), 'Copia o arrastra aqui JPG, PNG, WEBP, BMP o GIF', 16)
+        center_text(draw, 'ENTER O CTRL+ALT+O ABRE LA CARPETA', 225, F_SMALL, SILVER)
+        _page_footer(draw, 'AL VOLVER A PRESENTACION SE DETECTARAN LAS NUEVAS FOTOS')
+
+    elif category == 7 and item == 0:
+        center_text(draw, 'CRONOMETRO', 62, F_PAGE_TITLE, WHITE)
+        center_text(draw, chrono_text, 116, font(61, True), WHITE)
+        chrono_status = 'EN MARCHA' if chrono_running else ('EN PAUSA' if chrono_text not in ('00:00', '00:00:0.0', '00:00:00.0') else 'LISTO')
+        center_text(draw, chrono_status, 190, F_SMALL, SILVER)
+        center_text(draw, 'CTRL+ALT+ENTER  INICIAR / PAUSAR', 220, F_SMALL, SILVER)
+        _page_footer(draw, 'CTRL+ALT+N REINICIAR   ·   CTRL+8 HERRAMIENTAS   ·   CTRL+9 RECORDATORIOS')
+    elif category == 7 and item == 1:
+        center_text(draw, 'TEMPORIZADOR', 62, F_PAGE_TITLE, WHITE)
+        timer_status = 'EN MARCHA' if timer_running else ('TIEMPO TERMINADO' if timer_remaining <= 0 else 'EN PAUSA')
+        center_text(draw, timer_text, 116, font(61, True), WHITE)
+        center_text(draw, timer_status, 190, F_SMALL, SILVER)
+        center_text(draw, 'CTRL+ALT+↑/↓  AJUSTAR MINUTOS', 218, F_SMALL, SILVER)
+        _page_footer(draw, 'CTRL+ALT+ENTER INICIAR/PAUSAR   ·   CTRL+ALT+N REINICIAR')
+    elif category == 8:
+        _draw_reminders_page(draw, reminders or [], reminder_selected, reminder_text, default_reminders_folder())
+        _page_footer(draw, 'CTRL+ALT+N NUEVO BLOC   ·   CTRL+ALT+O ABRIR CARPETA   ·   ENTER MARCA CUMPLIDO')
+
+    if message and not (category == 6 and item == 0):
+        draw.rounded_rectangle((24, 257, 456, 279), radius=5, fill=(35, 38, 44), outline=(76, 80, 88), width=1)
+        draw.text((32, 262), _fit(draw, message, F_MICRO, 414), font=F_MICRO, fill=WHITE)
+    return image
+
+
+def draw_xmb(category, selected, settings, media, system, finances, message='', now=None, chrono_text='00:00', timer_text='05:00', timer_running=False, timer_remaining=300, clock_background=None, slideshow_status='', chrono_running=False, reminders=None, reminder_selected=0, reminder_text=''):
+    """Cada opcion del XMB se presenta como una pantalla completa e independiente."""
+    if now is None:
+        now = datetime.now()
+    category = max(0, min(category, len(CATEGORIES)-1))
+    selected = max(0, min(selected, len(SUBMENUS[category])-1))
+    return _draw_full_page(category, selected, settings, media, system, finances, message, now, chrono_text, timer_text, timer_running, timer_remaining, clock_background, slideshow_status, chrono_running, reminders, reminder_selected, reminder_text)
+
+
+def _set_lid_mode(enabled, settings):
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "energia_tapa.ps1")
+    if not os.path.isfile(script):
+        return "FALTA energia_tapa.ps1"
+    mode = "Activar" if enabled else "Restaurar"
+    try:
+        params = f'-NoLogo -NoProfile -ExecutionPolicy Bypass -File "{script}" -Modo {mode}'
+        result = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe", params, None, 0)
+        if int(result) <= 32:
+            return "NO SE PUDO SOLICITAR UAC; USA TAPA_CERRADA_ON.BAT"
+        return "CONFIRMA EL AVISO UAC; EL ESTADO SE ACTUALIZARA AL APLICARSE"
+    except Exception:
+        logging.exception("No se pudo solicitar elevacion para cambiar energia")
+        return "NO SE PUDO SOLICITAR PERMISO DE ENERGIA"
+
+
+def _handle_setting(selected, settings, display, media_monitor, direction=0):
+    if selected == 0:
+        if direction < 0:
+            settings["time_format"] = "12h"
+        elif direction > 0:
+            settings["time_format"] = "24h"
+        else:
+            settings["time_format"] = "12h" if settings["time_format"] == "24h" else "24h"
+        save_settings(settings)
+        return "FORMATO: " + ("12 HORAS" if settings["time_format"] == "12h" else "24 HORAS")
+    if selected == 1:
+        if direction < 0:
+            settings["show_seconds"] = False
+        elif direction > 0:
+            settings["show_seconds"] = True
+        else:
+            settings["show_seconds"] = not settings["show_seconds"]
+        save_settings(settings)
+        return "SEGUNDOS ACTIVADOS" if settings["show_seconds"] else "SEGUNDOS OCULTOS"
+    if selected == 2:
+        if direction == 0:
+            return "CTRL+SHIFT IZQ/DER CAMBIA BRILLO EN PASOS DE 5%"
+        settings["brightness"] = max(5, min(100, int(settings["brightness"]) + (5 * direction)))
+        display.set_brightness(settings["brightness"])
+        save_settings(settings)
+        return f"BRILLO {settings['brightness']}%"
+    if selected == 3:
+        settings["show_media"] = (direction > 0) if direction else not settings["show_media"]
+        media_monitor.set_enabled(settings["show_media"])
+        save_settings(settings)
+        return "METADATOS VISIBLES" if settings["show_media"] else "METADATOS OCULTOS; EL AUDIO SIGUE EN WINDOWS"
+    if selected == 4:
+        settings["power_saving"] = (direction > 0) if direction else not settings["power_saving"]
+        save_settings(settings)
+        return "AHORRO ACTIVADO" if settings["power_saving"] else "AHORRO DESACTIVADO"
+    if selected == 5:
+        target = (direction > 0) if direction else not settings.get("lid_mode", False)
+        if target == bool(settings.get("lid_mode", False)):
+            return "MODO TAPA CERRADA YA " + ("ACTIVADO" if target else "DESACTIVADO")
+        result = _set_lid_mode(target, settings)
+        if result.startswith("CONFIRMA EL AVISO UAC"):
+            settings["lid_mode"] = target
+            save_settings(settings)
+        return result
+    if selected == 6:
+        settings["background_enabled"] = (direction > 0) if direction else not settings.get("background_enabled", True)
+        save_settings(settings)
+        return "PRESENTACION EN FOTOS ACTIVADA" if settings["background_enabled"] else "PRESENTACION EN FOTOS DESACTIVADA"
+    if direction != 0:
+        return "USA CTRL+ALT+ENTER PARA ABRIR FECHA Y HORA DE WINDOWS"
+    open_windows_datetime()
+    return "CONFIGURACION DE FECHA Y HORA ABIERTA"
+
+
+def run():
+    global CURRENT_LANGUAGE
+    display = TuringDisplay()
+    keyboard = KeyboardNav()
+    media_monitor = MediaMonitor()
+    system_monitor = SystemMonitor()
+    settings = load_settings()
+    CURRENT_LANGUAGE = settings.get("language", "es")
+    finances = load_finances()
+    ensure_user_folders()
+    reminder_status = load_reminder_status()
+    reminder_items = []
+    reminder_selected = 0
+    reminder_last_scan = 0.0
+    reminder_signature = ()
+    reminder_text_cache = ""
+    reminder_text_key = None
+    reminder_pending_new_path = None
+    finance_last_check = time.monotonic()
+    media_monitor.set_enabled(settings["show_media"])
+    media_active = False
+    slideshow = BackgroundSlideshow()
+    keep_system_awake(True)
+    category = 0
+    selected = [0] * len(CATEGORIES)
+    message = keyboard.status_message
+    message_until = time.monotonic() + 3.5
+    last_draw = 0.0
+    last_port_check = 0.0
+    last_clock_key = None
+    last_media_version = -1
+    last_system_version = -1
+    system_active = False
+    chrono_started = None
+    chrono_elapsed = 0.0
+    last_chrono_second = -1
+    timer_duration = 5 * 60
+    timer_remaining = float(timer_duration)
+    timer_deadline = None
+    timer_alarm_played = False
+    last_timer_second = -1
+    last_settings_sync = time.monotonic()
+    logging.info("PSP Turing Panel %s iniciado", APP_VERSION)
+
+    try:
+        while True:
+            try:
+                now_mono = time.monotonic()
+                changed = False
+                if now_mono - last_port_check >= 1.5:
+                    detected = detect_port()
+                    if display.ser and (detected != display.port or not display.connection_alive()):
+                        logging.warning("Pantalla Turing retirada o puerto cambiado (actual=%s, detectado=%s)", display.port, detected)
+                        display.close()
+                    last_port_check = now_mono
+
+                if category == 8:
+                    if now_mono - reminder_last_scan >= 3.0:
+                        old_signature = reminder_signature
+                        old_selected_key = reminder_items[reminder_selected]["key"] if reminder_items and 0 <= reminder_selected < len(reminder_items) else None
+                        reminder_items = scan_reminders(default_reminders_folder(), reminder_status)
+                        reminder_signature = tuple((row["key"], row["mtime_ns"], row["size"], row["done"]) for row in reminder_items)
+                        if reminder_pending_new_path:
+                            pending_key = os.path.normcase(os.path.abspath(reminder_pending_new_path))
+                            found_new = next((i for i, row in enumerate(reminder_items) if row["key"] == pending_key), None)
+                            if found_new is not None:
+                                reminder_selected = found_new
+                                reminder_pending_new_path = None
+                        elif old_selected_key:
+                            reminder_selected = next((i for i, row in enumerate(reminder_items) if row["key"] == old_selected_key), min(reminder_selected, max(0, len(reminder_items)-1)))
+                        else:
+                            reminder_selected = min(reminder_selected, max(0, len(reminder_items)-1))
+                        if reminder_items and 0 <= reminder_selected < len(reminder_items):
+                            selected_row = reminder_items[reminder_selected]
+                            text_key = (selected_row["key"], selected_row["mtime_ns"], selected_row["size"])
+                            if text_key != reminder_text_key:
+                                reminder_text_cache = read_reminder_text(selected_row["path"])
+                                reminder_text_key = text_key
+                        else:
+                            reminder_text_cache = ""
+                            reminder_text_key = None
+                        if reminder_signature != old_signature:
+                            changed = True
+                        reminder_last_scan = now_mono
+                elif reminder_items:
+                    reminder_items = []
+                    reminder_text_cache = ""
+                    reminder_text_key = None
+                    reminder_signature = ()
+                    reminder_last_scan = 0.0
+
+                photo_menu_active = (category == 6 and selected[6] == 0)
+                photo_presentation_active = photo_menu_active and settings.get("background_enabled", True)
+                slideshow_changed = False
+                if photo_presentation_active:
+                    slideshow_changed = slideshow.activate(settings.get("background_folder") or default_image_folder(), settings.get("background_interval", 30))
+                    slideshow_changed = slideshow.tick(now_mono) or slideshow_changed
+                elif slideshow.active:
+                    slideshow.deactivate()
+                if photo_menu_active and not settings.get("background_enabled", True):
+                    slideshow_status = "PRESENTACION DESACTIVADA EN AJUSTES"
+                else:
+                    slideshow_status = (slideshow.status + (" · PAUSA" if slideshow.paused else "")) if photo_presentation_active else ""
+
+                want_media = bool(settings.get("show_media", True)) and ((category == 0 and selected[0] in (0, 1)) or category == 1 or settings.get("lid_mode", False))
+                if want_media:
+                    interval = 1.0 if category == 1 else 2.0
+                    if not media_active:
+                        media_monitor.start(interval)
+                        media_active = True
+                        changed = True
+                    else:
+                        media_monitor.set_poll_interval(interval)
+                elif media_active:
+                    media_monitor.stop()
+                    media_active = False
+                    changed = True
+
+                if not display.ser or not display.ser.is_open:
+                    display.close()
+                    if not display.connect(settings["brightness"]):
+                        time.sleep(1.5)
+                        continue
+                    media = media_monitor.snapshot()
+                    system = system_monitor.snapshot()
+                    now = datetime.now()
+                    display.show_image(draw_xmb(category, selected[category], settings, media, system, finances, message, now,
+                                                clock_background=slideshow.image if photo_presentation_active else None,
+                                                slideshow_status=slideshow_status, chrono_running=(chrono_started is not None),
+                                                reminders=reminder_items, reminder_selected=reminder_selected, reminder_text=reminder_text_cache))
+                    last_draw = time.monotonic()
+
+                now_mono = time.monotonic()
+                if now_mono - last_settings_sync >= 8.0:
+                    refreshed = load_settings()
+                    if refreshed != settings:
+                        settings.update(refreshed)
+                        CURRENT_LANGUAGE = settings.get("language", "es")
+                        media_monitor.set_enabled(settings["show_media"])
+                        changed = True
+                    last_settings_sync = now_mono
+
+                pending_keys = keyboard.drain(limit=64)
+                if len(pending_keys) > 1:
+                    logging.debug("Procesando %d atajos en un solo refresco", len(pending_keys))
+                for key in pending_keys:
+                    if key == "0":
+                        settings["language"] = "en" if settings.get("language", "es") == "es" else "es"
+                        CURRENT_LANGUAGE = settings["language"]
+                        save_settings(settings)
+                        message = "IDIOMA: INGLES" if CURRENT_LANGUAGE == "en" else "IDIOMA: ESPANOL"
+                        message_until = now_mono + 2.5
+                        changed = True
+                    elif key in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
+                        category = int(key) - 1
+                        if category == 8:
+                            reminder_last_scan = 0.0
+                        message = ""
+                        changed = True
+                    elif key == "ESC":
+                        category = 0
+                        selected[0] = 0
+                        message = ""
+                        changed = True
+                    elif key == "LEFT":
+                        if category == 5:
+                            message = _handle_setting(selected[5], settings, display, media_monitor, -1)
+                            message_until = now_mono + 1.8
+                        else:
+                            category = (category - 1) % len(CATEGORIES)
+                            message = ""
+                        changed = True
+                    elif key == "RIGHT":
+                        if category == 5:
+                            message = _handle_setting(selected[5], settings, display, media_monitor, 1)
+                            message_until = now_mono + 1.8
+                        else:
+                            category = (category + 1) % len(CATEGORIES)
+                            message = ""
+                        changed = True
+                    elif key in ("UP", "DOWN"):
+                        direction = -1 if key == "UP" else 1
+                        selected[category] = (selected[category] + direction) % len(SUBMENUS[category])
+                        message = ""
+                        changed = True
+                    elif key == "ENTER":
+                        current = selected[category]
+                        if category == 0 and current == 3:
+                            message = "ABRIENDO FINANZAS.JSON"
+                            open_finance_file()
+                        elif category == 2 and current == 2:
+                            try:
+                                subprocess.Popen(["taskmgr.exe"], close_fds=True)
+                            except Exception:
+                                logging.exception("No se pudo abrir Administrador de tareas")
+                            message = "ADMINISTRADOR DE TAREAS ABIERTO"
+                        elif category == 5:
+                            if current == 5:
+                                message = _handle_setting(current, settings, display, media_monitor, 0)
+                            else:
+                                message = _handle_setting(current, settings, display, media_monitor, 0)
+                        elif category == 6:
+                            if current == 1:
+                                chosen = choose_background_folder(settings.get("background_folder") or default_image_folder())
+                                if chosen:
+                                    settings["background_folder"] = chosen
+                                    save_settings(settings)
+                                    slideshow.deactivate()
+                                    selected[6] = 0
+                                    message = "CARPETA DE FOTOS ACTUALIZADA"
+                                else:
+                                    message = "NO SE CAMBIO LA CARPETA"
+                            elif current == 2:
+                                settings["background_interval"] = max(10, min(600, int(settings.get("background_interval",30)) + 10))
+                                save_settings(settings)
+                                message = f"INTERVALO: {settings['background_interval']} SEGUNDOS"
+                            elif current == 3:
+                                message = slideshow.toggle_pause()
+                            elif current == 4:
+                                selected[6] = 0
+                                message = "SIGUIENTE IMAGEN" if slideshow.next_image(now_mono) else slideshow.status
+                            elif current == 5:
+                                selected[6] = 0
+                                message = "IMAGEN ANTERIOR" if slideshow.previous_image(now_mono) else slideshow.status
+                            elif current == 6:
+                                message = "CARPETA DE FOTOS ABIERTA" if open_user_folder(settings.get("background_folder") or default_image_folder()) else "NO SE PUDO ABRIR LA CARPETA"
+                        elif category == 8:
+                            if reminder_items and 0 <= reminder_selected < len(reminder_items):
+                                row = reminder_items[reminder_selected]
+                                reminder_status[row["key"]] = not row["done"]
+                                save_reminder_status(reminder_status)
+                                reminder_last_scan = 0.0
+                                message = "RECORDATORIO MARCADO CUMPLIDO" if reminder_status[row["key"]] else "RECORDATORIO PENDIENTE"
+                            else:
+                                message = "COPIA TXT O MD A LA CARPETA RECORDATORIOS"
+                        elif category == 4 and current == 1:
+                            open_windows_datetime()
+                            message = "CONFIGURACION DE FECHA Y HORA ABIERTA"
+                        message_until = now_mono + 2.4
+                        changed = True
+                    elif key in ("F",) and category == 6:
+                        chosen = choose_background_folder(settings.get("background_folder") or default_image_folder())
+                        if chosen:
+                            settings["background_folder"] = chosen
+                            save_settings(settings)
+                            slideshow.deactivate()
+                            selected[6] = 0
+                            message = "CARPETA DE FOTOS ACTUALIZADA"
+                        else:
+                            message = "NO SE CAMBIO LA CARPETA"
+                        message_until = now_mono + 2.2
+                        changed = True
+                    elif key == "P" and category == 6:
+                        if not slideshow.active and settings.get("background_enabled", True):
+                            slideshow.activate(settings.get("background_folder") or default_image_folder(), settings.get("background_interval", 30))
+                        message = slideshow.toggle_pause()
+                        selected[6] = 0
+                        message_until = now_mono + 2.0
+                        changed = True
+                    elif key == "G" and category == 6:
+                        if not slideshow.active and settings.get("background_enabled", True):
+                            slideshow.activate(settings.get("background_folder") or default_image_folder(), settings.get("background_interval", 30))
+                        message = "SIGUIENTE IMAGEN" if slideshow.next_image(now_mono) else slideshow.status
+                        selected[6] = 0
+                        message_until = now_mono + 1.8
+                        changed = True
+                    elif key == "H" and category == 6:
+                        if not slideshow.active and settings.get("background_enabled", True):
+                            slideshow.activate(settings.get("background_folder") or default_image_folder(), settings.get("background_interval", 30))
+                        message = "IMAGEN ANTERIOR" if slideshow.previous_image(now_mono) else slideshow.status
+                        selected[6] = 0
+                        message_until = now_mono + 1.8
+                        changed = True
+                    elif key == "SPACE":
+                        media_monitor.command("toggle")
+                        changed = True
+                    elif key == "B":
+                        media_monitor.command("previous")
+                        changed = True
+                    elif key == "O":
+                        if category == 8:
+                            message = "CARPETA DE RECORDATORIOS ABIERTA" if open_user_folder(default_reminders_folder()) else "NO SE PUDO ABRIR LA CARPETA"
+                        elif category == 6:
+                            message = "CARPETA DE FOTOS ABIERTA" if open_user_folder(settings.get("background_folder") or default_image_folder()) else "NO SE PUDO ABRIR LA CARPETA"
+                        else:
+                            message = "USA O EN FOTOS O RECORDATORIOS"
+                        message_until = now_mono + 2.0
+                        changed = True
+                    elif key == "N":
+                        if category == 8:
+                            new_path = create_new_reminder(default_reminders_folder())
+                            if new_path:
+                                reminder_pending_new_path = new_path
+                                reminder_last_scan = 0.0
+                                message = "NUEVO BLOC ABIERTO; GUARDA EL TEXTO PARA MOSTRARLO"
+                            else:
+                                message = "NO SE PUDO CREAR EL BLOC DE NOTAS"
+                            message_until = now_mono + 3.0
+                        elif category == 7 and selected[7] == 0:
+                            chrono_elapsed = 0.0
+                            chrono_started = None
+                            message = "CRONOMETRO REINICIADO"
+                            message_until = now_mono + 2.0
+                        elif category == 7 and selected[7] == 1:
+                            timer_deadline = None
+                            timer_remaining = float(timer_duration)
+                            timer_alarm_played = False
+                            message = "TEMPORIZADOR REINICIADO"
+                            message_until = now_mono + 2.0
+                        else:
+                            media_monitor.command("next")
+                        changed = True
+                    elif key in ("PLUS", "MINUS", "TIMER_UP", "TIMER_DOWN") and category == 7 and selected[7] == 1 and timer_deadline is None:
+                        delta = 60 if key in ("PLUS", "TIMER_UP") else -60
+                        timer_duration = max(60, min(99 * 60, timer_duration + delta))
+                        timer_remaining = float(timer_duration)
+                        timer_alarm_played = False
+                        message = f"TEMPORIZADOR: {timer_duration // 60} MINUTOS"
+                        message_until = now_mono + 1.8
+                        changed = True
+
+                if message and now_mono > message_until:
+                    message = ""
+                    changed = True
+
+                want_system = (category in (2, 3) or (category == 0 and selected[0] == 1)) and not settings.get("lid_mode", False)
+                if want_system and not system_active:
+                    system_monitor.start()
+                    system_active = True
+                    changed = True
+                elif not want_system and system_active:
+                    system_monitor.stop()
+                    system_active = False
+                    changed = True
+
+                if category == 0 and selected[0] == 3 and now_mono - finance_last_check >= 30.0:
+                    finances = load_finances()
+                    finance_last_check = now_mono
+                    changed = True
+                media = media_monitor.snapshot()
+                system = system_monitor.snapshot()
+                media_changed = media.get("version", 0) != last_media_version
+                system_changed = system.get("version", 0) != last_system_version
+                if media_changed:
+                    last_media_version = media.get("version", 0)
+                if system_changed:
+                    last_system_version = system.get("version", 0)
+
+                now = datetime.now()
+                clock_key = (now.year, now.month, now.day, now.hour, now.minute, now.second if settings["show_seconds"] else 0)
+                clock_changed = clock_key != last_clock_key
+                dynamic_changed = (slideshow_changed or (category == 6 and selected[6] == 0 and clock_changed) or
+                                   (category == 0 and selected[0] == 0 and clock_changed) or
+                                   (category == 4 and selected[4] == 1 and clock_changed) or
+                                   (category == 4 and selected[4] == 0 and now.second == 0 and clock_changed) or
+                                   (category == 1 and media_changed) or
+                                   (category in (2, 3) and system_changed))
+                chrono_value = chrono_elapsed + (now_mono - chrono_started if chrono_started is not None else 0.0)
+                chrono_second = int(chrono_value)
+                if category == 7 and selected[7] == 0 and chrono_started is not None and chrono_second != last_chrono_second:
+                    dynamic_changed = True
+                    last_chrono_second = chrono_second
+                if timer_deadline is not None:
+                    timer_remaining = max(0.0, timer_deadline - now_mono)
+                    timer_second = int(timer_remaining)
+                    if category == 7 and selected[7] == 1 and timer_second != last_timer_second:
+                        dynamic_changed = True
+                        last_timer_second = timer_second
+                    if timer_remaining <= 0:
+                        timer_deadline = None
+                        if not timer_alarm_played:
+                            timer_alarm_played = True
+                            message = "TIEMPO TERMINADO"
+                            message_until = now_mono + 4.0
+                            try:
+                                import winsound
+                                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+                            except Exception:
+                                pass
+                        changed = True
+                if changed or dynamic_changed:
+                    chrono_text = f"{int(chrono_value // 60):02d}:{chrono_value % 60:04.1f}"
+                    timer_text = f"{int(timer_remaining // 60):02d}:{int(timer_remaining % 60):02d}"
+                    display.show_image(draw_xmb(category, selected[category], settings, media, system, finances, message, now,
+                                                chrono_text, timer_text, timer_deadline is not None, timer_remaining,
+                                                clock_background=slideshow.image if photo_presentation_active else None,
+                                                slideshow_status=slideshow_status, chrono_running=(chrono_started is not None),
+                                                reminders=reminder_items, reminder_selected=reminder_selected, reminder_text=reminder_text_cache))
+                    last_draw = time.monotonic()
+                    last_clock_key = clock_key
+                keyboard.wait(0.08 if settings["power_saving"] or settings.get("lid_mode") else 0.06)
+            except Exception:
+                logging.exception("Error actualizando la pantalla; se intentara reconectar")
+                display.close()
+                time.sleep(2.0)
+    finally:
+        keep_system_awake(False)
+        slideshow.deactivate()
+        media_monitor.stop()
+        system_monitor.stop()
+        keyboard.close()
+        display.close()
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except KeyboardInterrupt:
+        pass
+    except Exception:
+        logging.exception("Error fatal")
