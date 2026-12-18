@@ -163,9 +163,9 @@ def _draw_full_page(category, item, settings, media, system, finances, message='
     elif category == 0 and item == 3:
         account_total, invested, annual_yield = finance_summary(finances)
         center_text(draw, 'FINANZAS PERSONALES', 53, F_PAGE_TITLE, WHITE)
-        _large_card(draw, (16, 91, 152, 211), 'SALDOS', f"$\{account_total:,.0f}", 'MXN en cuentas', 25)
-        _large_card(draw, (172, 91, 308, 211), 'INVERTIDO', f"$\{invested:,.0f}", 'Capital registrado', 25)
-        _large_card(draw, (328, 91, 464, 211), 'RENDIMIENTO', f"$\{annual_yield:,.0f}", 'Estimado anual bruto', 22)
+        _large_card(draw, (16, 91, 152, 211), 'SALDOS', f"${account_total:,.0f}", 'MXN en cuentas', 25)
+        _large_card(draw, (172, 91, 308, 211), 'INVERTIDO', f"${invested:,.0f}", 'Capital registrado', 25)
+        _large_card(draw, (328, 91, 464, 211), 'RENDIMIENTO', f"${annual_yield:,.0f}", 'Estimado anual bruto', 22)
         center_text(draw, 'REGISTRO MANUAL LOCAL', 232, F_SMALL, SILVER)
         _page_footer(draw, 'ENTER ABRE FINANZAS.JSON PARA EDITAR CUENTAS Y TASAS')
 
