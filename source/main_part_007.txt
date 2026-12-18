@@ -1,0 +1,250 @@
+                except OSError: pass
+                try: build, _ = winreg.QueryValueEx(key, "CurrentBuild")
+                except OSError: pass
+                winreg.CloseKey(key)
+                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+                cpu_name, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                winreg.CloseKey(key)
+                # La clave de clase de adaptadores graficos permite leer el nombre sin instalar herramientas adicionales.
+                gpu_root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")
+                for idx in range(16):
+                    try:
+                        subname = winreg.EnumKey(gpu_root, idx)
+                        subkey = winreg.OpenKey(gpu_root, subname)
+                        try:
+                            candidate, _ = winreg.QueryValueEx(subkey, "DriverDesc")
+                            if candidate and str(candidate).strip():
+                                gpu_name = str(candidate).strip()
+                                winreg.CloseKey(subkey)
+                                break
+                        except OSError:
+                            pass
+                        winreg.CloseKey(subkey)
+                    except OSError:
+                        break
+                winreg.CloseKey(gpu_root)
+            except Exception:
+                logging.exception("No se pudieron leer todos los datos de Windows")
+        try:
+            build_number = int(str(build))
+        except (TypeError, ValueError):
+            build_number = 0
+        raw_product = str(product)
+        edition = re.sub(r"(?i)^Windows\s*\d*", "", raw_product).strip()
+        if build_number >= 22000:
+            windows = "Windows 11" + (" " + edition if edition else "")
+        elif build_number:
+            windows = "Windows 10" + (" " + edition if edition else "")
+        else:
+            windows = raw_product
+        version = (str(display_version) + "  Build " + str(build)).strip()
+        return windows, version, str(cpu_name).strip(), gpu_name
+
+    def _network(self, refresh_wifi=False):
+        ip = "Sin direccion IPv4"
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.connect(("1.1.1.1", 80))
+            ip = sock.getsockname()[0]
+            sock.close()
+        except Exception:
+            try:
+                ip = socket.gethostbyname(socket.gethostname())
+                if ip.startswith("127."):
+                    ip = "Sin conexion de red"
+            except Exception:
+                pass
+        wifi = self._info.get("wifi", "No disponible")
+        if refresh_wifi and os.name == "nt":
+            try:
+                result = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1.5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                found = re.search(r"(?im)^\s*SSID\s*:\s*(.+?)\s*$", result.stdout)
+                wifi = found.group(1).strip() if found and found.group(1).strip() else "Sin Wi-Fi conectado"
+            except Exception:
+                wifi = "No disponible"
+        return ip, wifi
+
+    def _collect(self):
+        total, used, ram_percent = self._memory()
+        try:
+            disk = shutil_module.disk_usage(os.environ.get("SystemDrive", "C:") + os.sep)
+            disk_total, disk_free = int(disk.total), int(disk.free)
+            disk_percent = round(100 * (disk_total - disk_free) / disk_total) if disk_total else 0
+        except Exception:
+            disk_total = disk_free = disk_percent = 0
+        try:
+            uptime_seconds = ctypes.windll.kernel32.GetTickCount64() / 1000 if os.name == "nt" else time.monotonic()
+            uptime = str(timedelta(seconds=int(uptime_seconds))).split(".")[0]
+        except Exception:
+            uptime = "--"
+        refresh_wifi = time.monotonic() - self._last_wifi >= 30
+        ip, wifi = self._network(refresh_wifi)
+        if refresh_wifi:
+            self._last_wifi = time.monotonic()
+        if self._static_details is None:
+            self._static_details = self._windows_details()
+        if not self._install_size_bytes:
+            app_root = os.path.dirname(os.path.abspath(__file__))
+            # Las fotos y notas son archivos del usuario, no forman parte del peso de la app.
+            excluded_user_dirs = {"fotos", "recordatorios", "venv", ".git"}
+            total = 0
+            try:
+                for walk_root, dirs, files in os.walk(app_root):
+                    dirs[:] = [d for d in dirs if d.lower() not in excluded_user_dirs]
+                    for filename in files:
+                        try:
+                            total += os.path.getsize(os.path.join(walk_root, filename))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+            self._install_size_bytes = total + _directory_size_bytes(DATA_DIR)
+        windows, build, cpu_name, gpu_name = self._static_details
+        app_ram_mb, app_cpu_percent = self._process_stats()
+        fresh = {
+            "hostname": platform.node() or "EQUIPO", "windows": windows, "build": build,
+            "cpu_name": cpu_name, "gpu_name": gpu_name, "cores": os.cpu_count() or 1,
+            "ram_total": total, "ram_used": used, "ram_percent": ram_percent,
+            "disk_total": disk_total, "disk_free": disk_free, "disk_percent": disk_percent,
+            "cpu_percent": self._cpu_usage(), "uptime": uptime, "ipv4": ip, "wifi": wifi,
+            "app_ram_mb": app_ram_mb, "app_cpu_percent": app_cpu_percent,
+            "install_size_bytes": self._install_size_bytes,
+        }
+        with self._lock:
+            changed = any(self._info.get(k) != v for k, v in fresh.items())
+            self._info.update(fresh)
+            if changed:
+                self._info["version"] += 1
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._cpu_last = None
+        self._process_cpu_last = None
+        # No consultar WMI/registro/netsh desde el hilo de interfaz al entrar en
+        # Sistema. La primera lectura se realiza en segundo plano.
+        self._thread = threading.Thread(target=self._loop, name="TuringSystemInfo", daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        try:
+            self._collect()
+        except Exception:
+            logging.exception("Error en la lectura inicial de informacion del sistema")
+        while not self._stop.wait(30.0):
+            try:
+                self._collect()
+            except Exception:
+                logging.exception("Error actualizando informacion del sistema")
+
+    def snapshot(self):
+        with self._lock:
+            return dict(self._info)
+
+    def stop(self):
+        # Event.set() despierta inmediatamente el wait(30); no bloquear el menu
+        # esperando la finalizacion del monitor.
+        self._stop.set()
+        thread = self._thread
+        if not thread or not thread.is_alive():
+            self._thread = None
+
+
+def format_bytes(value):
+    value = float(value or 0)
+    units = ["B", "KB", "MB", "GB", "TB"]
+    for unit in units:
+        if value < 1024 or unit == units[-1]:
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return "--"
+
+
+def draw_system_info_card(draw, xy, label, value):
+    x1, y1, x2, y2 = xy
+    draw.rounded_rectangle(xy, radius=7, fill=CARD, outline=(58, 62, 70), width=1)
+    draw.text((x1 + 9, y1 + 4), label.upper(), font=F_LABEL, fill=MUTED)
+    value = fit_text(draw, str(value), F_SETTING_VALUE, x2 - x1 - 18)
+    draw.text((x1 + 9, y1 + 20), value, font=F_SETTING_VALUE, fill=WHITE)
+
+
+def draw_system_page(info):
+    image = draw_background()
+    draw_header(image, 2)
+    draw = localized_draw(image)
+    draw.text((16, 42), "INFORMACION DEL EQUIPO", font=F_PAGE_TITLE, fill=WHITE)
+    x1, x2, w = 14, 246, 220
+    ys = [74, 123, 172, 221]
+    cards = [
+        ("WINDOWS", f"{info.get('windows', 'WINDOWS')}  {info.get('build', '')}"),
+        ("PROCESADOR", info.get("cpu_name", "--")),
+        ("GRAFICOS", info.get("gpu_name", "No detectada")),
+        ("MEMORIA RAM", f"{format_bytes(info.get('ram_used', 0))} / {format_bytes(info.get('ram_total', 0))}  ({info.get('ram_percent', 0)}%)"),
+        ("ALMACENAMIENTO C:", f"{format_bytes(info.get('disk_free', 0))} libres / {format_bytes(info.get('disk_total', 0))}"),
+        ("NOMBRE DEL EQUIPO", info.get("hostname", "--")),
+        ("PROCESADORES LOGICOS", str(info.get("cores", 0))),
+        ("TIEMPO ENCENDIDO", info.get("uptime", "--")),
+    ]
+    for idx, (label, value) in enumerate(cards):
+        row, col = divmod(idx, 2)
+        x = x1 if col == 0 else x2
+        y = ys[row]
+        draw_system_info_card(draw, (x, y, x + w, y + 44), label, value)
+    draw_footer(draw, "DATOS LOCALES DE WINDOWS  ·  ACTUALIZACION CADA 5 SEGUNDOS")
+    return image
+
+
+def draw_meter(draw, x, y, width, label, value, detail):
+    draw.text((x, y), label, font=F_SMALL, fill=SILVER)
+    draw.text((x + width - 58, y - 8), f"{value}%", font=F_VALUE, fill=WHITE)
+    draw.rounded_rectangle((x, y + 25, x + width, y + 36), radius=5, fill=(43, 46, 53))
+    filled = int(width * max(0, min(100, value)) / 100)
+    if filled > 0:
+        draw.rounded_rectangle((x, y + 25, x + filled, y + 36), radius=5, fill=(173, 178, 187))
+    draw.text((x, y + 42), detail, font=F_MICRO, fill=MUTED)
+
+
+def draw_performance_page(info):
+    image = draw_background()
+    draw_header(image, 3)
+    draw = localized_draw(image)
+    draw.text((16, 42), "RENDIMIENTO EN TIEMPO REAL", font=F_PAGE_TITLE, fill=WHITE)
+    draw_meter(draw, 18, 86, 205, "CPU", int(info.get("cpu_percent", 0)), "Uso del procesador")
+    draw_meter(draw, 257, 86, 205, "MEMORIA RAM", int(info.get("ram_percent", 0)), f"{format_bytes(info.get('ram_used', 0))} / {format_bytes(info.get('ram_total', 0))}")
+    draw_meter(draw, 18, 178, 205, "DISCO C:", int(info.get("disk_percent", 0)), f"Disponible: {format_bytes(info.get('disk_free', 0))}")
+    card(draw, (257, 174, 462, 250), "TIEMPO ENCENDIDO", info.get("uptime", "--"), "Tiempo desde el inicio de Windows", F_VALUE)
+    draw_footer(draw, "CPU Y RAM SE ACTUALIZAN CADA 5 SEGUNDOS  ·  SIN PSUTIL")
+    return image
+
+
+def draw_network_page(info):
+    image = draw_background()
+    draw_header(image, 4)
+    draw = localized_draw(image)
+    draw.text((16, 42), "ESTADO DE LA RED", font=F_PAGE_TITLE, fill=WHITE)
+    ip = str(info.get("ipv4", "--"))
+    connected = not (ip.startswith("Sin ") or ip.startswith("127."))
+    card(draw, (14, 80, 466, 142), "RED INALAMBRICA / SSID", str(info.get("wifi", "No disponible")), "Nombre de la red Wi-Fi cuando Windows lo proporciona", F_VALUE)
+    card(draw, (14, 151, 236, 218), "DIRECCION IPv4", ip, "Direccion local del equipo", F_VALUE)
+    card(draw, (244, 151, 466, 218), "ESTADO", "CONECTADO" if connected else "SIN RED", "Deteccion por interfaz local", F_VALUE)
+    card(draw, (14, 223, 466, 282), "NOMBRE DEL EQUIPO", str(info.get("hostname", "--")), "No se muestran contrasenas ni claves Wi-Fi", F_VALUE)
+    draw_footer(draw, "SSID E IP LOCAL  ·  NO SE ALMACENAN CREDENCIALES")
+    return image
+
+
+def setting_value(index, settings):
+    if index == 0: return "24 HORAS" if settings["time_format"] == "24h" else "12 HORAS"
+    if index == 1: return "SI" if settings["show_seconds"] else "NO"
+    if index == 2: return f"{settings['brightness']}%"
+    if index == 3: return "SI" if settings["show_media"] else "NO"
+    if index == 4: return "ACTIVADO" if settings["power_saving"] else "DESACTIVADO"
+    return "ABRIR WINDOWS"
+
+
+def draw_settings_page(settings, selected, message=""):
+    image = draw_background()
+    draw_header(image, 5)
+    draw = localized_draw(image)
+    draw.text((16, 42), "CONFIGURACION DEL PANEL", font=F_PAGE_TITLE, fill=WHITE)
+    descriptions = [
