@@ -1,0 +1,21 @@
+# Python build/cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Personal app data (never publish)
+Fotos/*
+!Fotos/.gitkeep
+Recordatorios/*
+!Recordatorios/.gitkeep
+*.log
+settings.json
+finanzas.json
+.estado_recordatorios.json
