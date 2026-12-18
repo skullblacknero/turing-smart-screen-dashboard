@@ -1,0 +1,250 @@
+                self.ser.write(view[pos:pos + chunk_size])
+            self.ser.flush()
+            total_ms = (time.perf_counter() - started) * 1000.0
+            if total_ms >= 150.0:
+                logging.info("Transferencia Turing: conversion=%.1fms usb_total=%.1fms bytes=%d", convert_ms, total_ms, len(payload))
+        finally:
+            if owned:
+                work.close()
+
+    def connection_alive(self):
+        """Comprueba el handle Win32, no solo Serial.is_open (que puede quedar True tras retirar USB)."""
+        if not self.ser or not self.ser.is_open:
+            return False
+        try:
+            # En Windows pyserial consulta ClearCommError. Si el dispositivo USB
+            # desaparecio, la consulta suele fallar aunque is_open siga siendo True.
+            _ = self.ser.in_waiting
+            return True
+        except Exception:
+            logging.warning("El handle serial %s dejo de responder; se reiniciara la conexion", self.port, exc_info=True)
+            return False
+
+    def close(self):
+        try:
+            if self.ser:
+                self.ser.close()
+        except Exception:
+            pass
+        self.ser = None
+        self.port = None
+
+
+# ------------------ Lectura y control de musica de Windows ------------------
+class MediaMonitor:
+    """Lee sesiones multimedia de Windows en un hilo y permite control remoto basico."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._commands = queue.SimpleQueue()
+        self._stop = threading.Event()
+        self._enabled = threading.Event()
+        self._enabled.set()
+        self._thread = None
+        self._session = None
+        self._poll_interval = 2.0
+        self._info = {
+            "title": "REPRODUCE MUSICA EN BRAVE",
+            "artist": "La informacion aparecera aqui",
+            "source": "",
+            "status": "NONE",
+            "available": False,
+            "api": "WAITING",
+            "version": 0,
+        }
+
+    def start(self, poll_interval=8.0):
+        if os.name != "nt":
+            return
+        self._poll_interval = max(1.0, min(20.0, float(poll_interval)))
+        if self._thread and self._thread.is_alive():
+            self._stop.clear()
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._thread_main, name="TuringMedia", daemon=True)
+        self._thread.start()
+
+    def set_poll_interval(self, seconds):
+        self._poll_interval = max(1.0, min(20.0, float(seconds)))
+
+    def stop(self):
+        # No esperar/join en el hilo de interfaz: WinRT puede tardar en completar
+        # una llamada asincrona. El lector comprueba _stop cada 250 ms y termina
+        # por si solo; si se vuelve a entrar a Musica, start() puede reactivarlo.
+        self._stop.set()
+        thread = self._thread
+        if not thread or not thread.is_alive():
+            self._thread = None
+            self._session = None
+
+    def set_enabled(self, enabled):
+        if enabled:
+            self._enabled.set()
+        else:
+            self._enabled.clear()
+            self._set_info(title="INFORMACION MUSICAL OCULTA", artist="Activa Mostrar musica en Ajustes", source="", status="OFF", available=False)
+
+    def snapshot(self):
+        with self._lock:
+            return dict(self._info)
+
+    def command(self, action):
+        if action in ("toggle", "next", "previous"):
+            self._commands.put(action)
+
+    def _set_info(self, **changes):
+        with self._lock:
+            old = dict(self._info)
+            for key, value in changes.items():
+                self._info[key] = value
+            watched = ("title", "artist", "source", "status", "available", "api")
+            if any(old.get(key) != self._info.get(key) for key in watched):
+                self._info["version"] = int(old.get("version", 0)) + 1
+
+    def _thread_main(self):
+        try:
+            asyncio.run(self._async_loop())
+        except Exception:
+            logging.exception("El lector multimedia se detuvo")
+            self._set_info(api="ERROR", title="LECTOR MULTIMEDIA NO DISPONIBLE", artist="Revisa el registro del panel")
+
+    async def _async_loop(self):
+        try:
+            from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
+        except Exception as exc:
+            logging.warning("WinRT multimedia no disponible: %s", exc)
+            self._set_info(api="MISSING", title="LECTOR MULTIMEDIA NO INSTALADO", artist="Actualiza desde Instalar.bat")
+            return
+
+        try:
+            manager = await GlobalSystemMediaTransportControlsSessionManager.request_async()
+            self._set_info(api="READY")
+        except Exception:
+            logging.exception("Windows no permitio consultar las sesiones multimedia")
+            self._set_info(api="ERROR", title="NO SE PUDO LEER MULTIMEDIA", artist="Comprueba la reproduccion en Windows")
+            return
+
+        while not self._stop.is_set():
+            if not self._enabled.is_set():
+                await asyncio.sleep(8.0)
+                continue
+            try:
+                await self._refresh(manager)
+                await self._run_commands()
+            except Exception:
+                logging.exception("Error consultando la sesion multimedia")
+            # Sondeo adaptativo de baja latencia; el minimo de 1 s evita
+            # que Brave tarde 4-10 s en reflejar una nueva pista.
+            # Pequeños tramos permiten detener el lector sin esperar todo el intervalo.
+            remaining = max(1.0, self._poll_interval)
+            while remaining > 0 and not self._stop.is_set():
+                step = min(0.25, remaining)
+                await asyncio.sleep(step)
+                remaining -= step
+
+    async def _refresh(self, manager):
+        sessions = []
+        try:
+            sessions = list(manager.get_sessions() or [])
+        except Exception:
+            pass
+        current = None
+        try:
+            current = manager.get_current_session()
+        except Exception:
+            pass
+        if current is not None and all(current != item for item in sessions):
+            sessions.append(current)
+
+        if not sessions:
+            self._session = None
+            self._set_info(
+                title="REPRODUCE MUSICA EN BRAVE",
+                artist="El titulo aparecera automaticamente",
+                source="",
+                status="NONE",
+                available=False,
+            )
+            return
+
+        candidates = []
+        for session in sessions:
+            try:
+                playback = session.get_playback_info()
+                status_obj = playback.playback_status if playback else None
+                status_text = str(status_obj).upper()
+                playing = ("PLAYING" in status_text) or (status_obj is not None and int(status_obj) == 4)
+                source_id = str(getattr(session, "source_app_user_model_id", "") or "")
+                is_brave = "brave" in source_id.lower()
+                is_current = current is not None and session == current
+                score = (100 if (is_brave and playing) else 0) + (40 if playing else 0) + (15 if is_brave else 0) + (5 if is_current else 0)
+                candidates.append((score, session, status_text or "UNKNOWN", source_id))
+            except Exception:
+                continue
+
+        if not candidates:
+            self._session = None
+            self._set_info(title="SIN SESION MULTIMEDIA", artist="Inicia una reproduccion en Brave", source="", status="NONE", available=False)
+            return
+
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        _, session, status_text, source_id = candidates[0]
+        self._session = session
+        try:
+            props = await session.try_get_media_properties_async()
+            title = str(getattr(props, "title", "") or "").strip()
+            artist = str(getattr(props, "artist", "") or getattr(props, "album_artist", "") or "").strip()
+        except Exception:
+            title, artist = "", ""
+
+        # Si el sitio no publica Media Session metadata, Windows puede dar una sesion sin titulo.
+        if not title:
+            title = "AUDIO ACTIVO EN BRAVE" if "brave" in source_id.lower() else "REPRODUCCION MULTIMEDIA"
+        if not artist:
+            artist = "BRAVE BROWSER" if "brave" in source_id.lower() else "METADATOS DEL NAVEGADOR"
+        if "PLAYING" in status_text or (status_text.isdigit() and int(status_text) == 4):
+            state = "PLAYING"
+        elif "PAUSED" in status_text or (status_text.isdigit() and int(status_text) == 5):
+            state = "PAUSED"
+        elif "STOPPED" in status_text or (status_text.isdigit() and int(status_text) == 3):
+            state = "STOPPED"
+        else:
+            state = "OPENED"
+        self._set_info(title=title, artist=artist, source=source_id, status=state, available=True)
+
+    async def _run_commands(self):
+        while True:
+            try:
+                action = self._commands.get_nowait()
+            except queue.Empty:
+                return
+            session = self._session
+            if session is None:
+                continue
+            try:
+                if action == "toggle":
+                    await session.try_toggle_play_pause_async()
+                elif action == "next":
+                    await session.try_skip_next_async()
+                elif action == "previous":
+                    await session.try_skip_previous_async()
+            except Exception:
+                logging.exception("No se pudo ejecutar control multimedia: %s", action)
+
+
+# ------------------ Panel multipantalla: cada seccion ocupa toda la Turing ------------------
+PAGES = ["RELOJ", "MUSICA", "SISTEMA", "RENDIMIENTO", "RED", "AJUSTES"]
+SETTINGS = [
+    "Formato de hora",
+    "Mostrar segundos",
+    "Brillo de pantalla",
+    "Mostrar musica",
+    "Modo ahorro",
+    "Fecha y hora Windows",
+]
+
+
+_BACKGROUND_CACHE = None
+
+def draw_background():
+    """Fondo estatico cacheado; evita volver a dibujar 320 lineas cada refresco."""
+    global _BACKGROUND_CACHE
