@@ -1,0 +1,22 @@
+VALIDACION LOCAL 7.0.22
+=======================
+
+Comprobado localmente:
+- Sintaxis Python: py_compile correcto.
+- Simulación de handle serie que conserva is_open=True pero falla al consultar in_waiting.
+- Simulación de conexión serie sana.
+- Detección de JPG añadido durante la presentación.
+- Preservación de la foto actual al añadir otra imagen.
+- Comparación de rutinas de protocolo con la versión anterior.
+
+Protocolo Rev-A sin cambios:
+- 115200 baudios, RTS/CTS.
+- Orientación horizontal.
+- RGB565 little-endian.
+- DISPLAY_BITMAP, comando 197.
+- Bloques de imagen de 3.840 bytes.
+
+Pendiente:
+- Desconexión/reconexión física en Windows con pantalla Turing.
+- Prueba del instalador en el equipo final.
+- Medición real de CPU/RAM en el equipo final.
