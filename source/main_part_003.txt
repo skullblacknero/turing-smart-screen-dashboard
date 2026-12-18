@@ -1,0 +1,250 @@
+        except UnicodeDecodeError:
+            try:
+                text = raw.decode("utf-16")
+            except UnicodeDecodeError:
+                text = raw.decode("cp1252", errors="replace")
+        return text[:limit].strip() or "(Nota vacia. Editala con Bloc de notas.)"
+    except OSError:
+        logging.exception("No se pudo leer el recordatorio: %s", path)
+        return "No se pudo leer el archivo. Comprueba que siga en la carpeta."
+
+
+def create_new_reminder(folder):
+    """Crea un .txt sencillo y lo abre en Bloc de notas para que el usuario escriba."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        path = os.path.join(folder, f"Recordatorio_{stamp}.txt")
+        counter = 1
+        while os.path.exists(path):
+            path = os.path.join(folder, f"Recordatorio_{stamp}_{counter}.txt")
+            counter += 1
+        with open(path, "w", encoding="utf-8-sig") as handle:
+            handle.write("ESCRIBE AQUI TU RECORDATORIO\n\nCuando lo guardes, aparecera en PSP Turing > Recordatorios.\n")
+        if os.name == "nt":
+            subprocess.Popen(["notepad.exe", path], close_fds=True)
+            return path
+        return path
+    except Exception:
+        logging.exception("No se pudo crear un nuevo recordatorio")
+        return ""
+
+
+def wrap_pixel_lines(draw, text, font_obj, max_width, max_lines=10):
+    """Ajusta texto por pixeles para la vista de lectura del Turing 480x320."""
+    words = str(text or "").replace("\r", "").split()
+    lines, current = [], ""
+    for word in words:
+        candidate = word if not current else current + " " + word
+        if draw.textbbox((0, 0), candidate, font=font_obj)[2] <= max_width:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+        if len(lines) >= max_lines:
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    if len(lines) >= max_lines and len(words) > 0:
+        lines[-1] = fit_text(draw, lines[-1] + " ...", font_obj, max_width)
+    return lines
+
+
+class BackgroundSlideshow:
+    """Carrusel ligero: solo existe/carga una imagen cuando Fotos > Presentacion esta activo."""
+    EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif"}
+
+    def __init__(self):
+        self.active = False
+        self.paused = False
+        self.folder = ""
+        self.files = []
+        self.index = -1
+        self.image = None
+        self.interval = 30
+        self.next_at = 0.0
+        self.last_scan = 0.0
+        self.current_path = None
+        self.status = "FONDOS DESACTIVADOS"
+
+    def _release_image(self):
+        if self.image is not None:
+            try:
+                self.image.close()
+            except Exception:
+                pass
+        self.image = None
+
+    def _list_files(self):
+        files = []
+        try:
+            with os.scandir(self.folder) as entries:
+                for entry in entries:
+                    if entry.is_file(follow_symlinks=False) and os.path.splitext(entry.name)[1].lower() in self.EXTENSIONS:
+                        files.append(entry.path)
+                        if len(files) >= 500:
+                            break
+            files.sort(key=lambda p: os.path.basename(p).lower())
+        except OSError:
+            logging.exception("No se pudo leer la carpeta de fondos: %s", self.folder)
+        return files
+
+    def _scan(self):
+        self.files = self._list_files()
+        self.index = -1
+        self.current_path = None
+        self.last_scan = time.monotonic()
+
+    def _refresh_file_list(self, now):
+        # Detecta fotos arrastradas mientras el panel sigue abierto. Solo consulta
+        # el directorio cada 4 s; mantiene la foto actual hasta el siguiente turno.
+        if not self.active or now - self.last_scan < 4.0:
+            return False
+        self.last_scan = now
+        fresh = self._list_files()
+        if fresh == self.files:
+            return False
+        current = self.current_path
+        self.files = fresh
+        self.index = self.files.index(current) if current in self.files else -1
+        logging.info("Carpeta Fotos actualizada: %d imagenes detectadas", len(self.files))
+        if not self.files:
+            self._release_image()
+            self.current_path = None
+            self.status = "SIN IMAGENES - CTRL+ALT+F PARA ELEGIR CARPETA"
+        elif self.image is None:
+            self.next_image(now)
+        return True
+
+    def activate(self, folder, interval=30):
+        folder = os.path.abspath(os.path.expanduser(folder or default_image_folder()))
+        interval = max(10, min(600, int(interval or 30)))
+        if self.active and self.folder == folder:
+            self.interval = interval
+            return False
+        self.deactivate()
+        self.active = True
+        self.folder = folder
+        self.interval = interval
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            logging.exception("No se pudo crear la carpeta de fondos")
+        self._scan()
+        logging.info("Presentacion Fotos activa: %s (%d imagenes)", folder, len(self.files))
+        if self.files:
+            self.next_image(time.monotonic())
+        else:
+            self.status = "SIN IMAGENES - CTRL+ALT+F PARA ELEGIR CARPETA"
+        return True
+
+    def deactivate(self):
+        self._release_image()
+        self.active = False
+        self.paused = False
+        self.files = []
+        self.index = -1
+        self.next_at = 0.0
+        self.last_scan = 0.0
+        self.current_path = None
+        self.status = "FONDOS EN ESPERA"
+
+    def next_image(self, now=None):
+        if now is None:
+            now = time.monotonic()
+        if not self.active:
+            return False
+        if not self.files:
+            self._scan()
+        if not self.files:
+            self.status = "SIN IMAGENES - CTRL+ALT+F PARA ELEGIR CARPETA"
+            self.next_at = now + self.interval
+            return False
+        try:
+            from PIL import ImageOps
+        except Exception:
+            logging.exception("Pillow ImageOps no esta disponible")
+            self.status = "FONDOS NO DISPONIBLES"
+            return False
+
+        for _ in range(len(self.files)):
+            self.index = (self.index + 1) % len(self.files)
+            path = self.files[self.index]
+            source = fitted = None
+            try:
+                with Image.open(path) as opened:
+                    try:
+                        opened.seek(0)  # Primer cuadro si se usa GIF.
+                    except Exception:
+                        pass
+                    # JPEG admite draft(): reduce la decodificacion inicial cuando la foto es enorme.
+                    try:
+                        opened.draft("RGB", (W * 2, H * 2))
+                    except Exception:
+                        pass
+                    source = opened.convert("RGB")
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                # Reduce fuentes grandes antes del recorte para limitar picos de RAM.
+                source.thumbnail((W * 2, H * 2), resample=resampling, reducing_gap=3.0)
+                fitted = ImageOps.fit(source, (W, H), method=resampling, centering=(0.5, 0.5))
+                # Se conserva el brillo original: la fotografia es el elemento principal.
+                # Transferir la propiedad evita duplicar el buffer RGB de 480x320.
+                self._release_image()
+                self.image = fitted
+                fitted = None
+                self.current_path = path
+                self.status = f"FONDO {self.index + 1}/{len(self.files)}"
+                self.next_at = now + self.interval
+                return True
+            except Exception:
+                logging.warning("No se pudo cargar el fondo %s", path, exc_info=True)
+            finally:
+                for obj in (source, fitted):
+                    if obj is not None:
+                        try:
+                            obj.close()
+                        except Exception:
+                            pass
+        self._release_image()
+        self.status = "NO SE PUDIERON ABRIR LAS IMAGENES"
+        self.next_at = now + self.interval
+        return False
+
+    def previous_image(self, now=None):
+        """Carga la imagen anterior sin conservar copias adicionales en memoria."""
+        if now is None:
+            now = time.monotonic()
+        if not self.active:
+            return False
+        if not self.files:
+            self._scan()
+        if not self.files:
+            self.status = "SIN IMAGENES - ELIGE UNA CARPETA"
+            self.next_at = now + self.interval
+            return False
+        # next_image incrementa el indice antes de abrir; retrocedemos dos posiciones.
+        self.index = (self.index - 2) % len(self.files)
+        return self.next_image(now)
+
+    def tick(self, now=None):
+        if now is None:
+            now = time.monotonic()
+        refreshed = self._refresh_file_list(now)
+        if self.active and not self.paused and now >= self.next_at:
+            return self.next_image(now) or refreshed
+        return refreshed
+
+    def toggle_pause(self):
+        if not self.active:
+            return "LAS FOTOS SOLO FUNCIONAN EN LA CATEGORIA FOTOS"
+        if not self.files:
+            return "ELIGE UNA CARPETA CON IMAGENES: CTRL+ALT+F"
+        self.paused = not self.paused
+        if not self.paused:
+            self.next_at = time.monotonic() + self.interval
+        return "PRESENTACION EN PAUSA" if self.paused else "PRESENTACION REANUDADA"
+
+
+def choose_background_folder(initial_folder=""):
+    """Abre el selector de carpetas en un PowerShell temporal para no cargar Tkinter en el proceso principal."""
