@@ -1,0 +1,15 @@
+name: Python source check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild main.py from source segments
+        run: python3 build_source.py
+      - name: Compile Python sources
+        run: python3 -m py_compile main.py diagnostico_multimedia.py
