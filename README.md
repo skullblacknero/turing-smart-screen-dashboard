@@ -18,11 +18,14 @@
 - Python 3.11, 64-bit.
 - Turing Smart Screen 3.5-inch device using the compatible serial protocol.
 
-### Install
-1. Download the latest release ZIP from **Releases**.
-2. Extract the ZIP completely.
-3. Run `Instalar.bat`.
-4. Connect the display. If it does not start, run `Diagnostico_Pantalla.bat`.
+### Install from this repository
+1. Download the repository with **Code → Download ZIP**, or clone it with Git.
+2. Extract the entire folder.
+3. Run `Preparar_Repositorio.bat` to reconstruct the complete `main.py` from the source segments.
+4. Run `Instalar.bat`.
+5. Connect the display. If it does not start, run `Diagnostico_Pantalla.bat`.
+
+The repository's Actions workflow packages a Windows ZIP for the **Releases** section. Use the latest release asset when you prefer a ready-to-run package instead of reconstructing the source.
 
 The installer creates `Fotos/` and `Recordatorios/` beside `main.py`. Drag JPG/PNG/WEBP/GIF files into `Fotos/`; drag `.txt`/`.md` files into `Recordatorios/`.
 
@@ -43,11 +46,14 @@ Press `Ctrl+0` to switch the interface language. The selection is stored locally
 - Python 3.11 de 64 bits.
 - Pantalla Turing Smart Screen 3.5 pulgadas con protocolo serial compatible.
 
-### Instalación
-1. Descarga el ZIP más reciente desde **Releases**.
-2. Extrae todo el contenido.
-3. Ejecuta `Instalar.bat`.
-4. Conecta la pantalla. Si no inicia, ejecuta `Diagnostico_Pantalla.bat`.
+### Instalación desde este repositorio
+1. Descarga el repositorio con **Code → Download ZIP**, o clónalo con Git.
+2. Extrae toda la carpeta.
+3. Ejecuta `Preparar_Repositorio.bat` para reconstruir el `main.py` completo desde los segmentos de código.
+4. Ejecuta `Instalar.bat`.
+5. Conecta la pantalla. Si no inicia, ejecuta `Diagnostico_Pantalla.bat`.
+
+El flujo de GitHub Actions prepara un ZIP para Windows en la sección **Releases**. Usa ese paquete cuando prefieras instalar directamente sin reconstruir el código.
 
 El instalador crea `Fotos/` y `Recordatorios/` junto a `main.py`. Arrastra imágenes JPG/PNG/WEBP/GIF a `Fotos/` y archivos `.txt`/`.md` a `Recordatorios/`.
 
@@ -66,4 +72,4 @@ Do not commit personal photos, reminders, finance files, credentials or unredact
 Current source version: **7.0.22**. The source supports automatic USB reconnection attempts and rescans the Photos folder every four seconds while the slideshow is active. Those behaviors were simulated locally; physical disconnect/reconnect testing on an actual Windows PC and Turing display is still required.
 
 ## License
-No license has been selected yet. Public visibility alone does not grant permission to redistribute or reuse this code.
+No license has been selected yet. Public visibility alone does not grant permission to redistribute or reuse this code. Contact the repository owner before reuse or redistribution.
