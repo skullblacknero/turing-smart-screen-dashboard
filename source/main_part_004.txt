@@ -1,0 +1,250 @@
+    if os.name != "nt":
+        return ""
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d=New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description='Selecciona la carpeta de imagenes para el reloj Turing'; "
+        "$d.ShowNewFolderButton=$true; "
+        f"$d.SelectedPath='{str(initial_folder).replace(chr(39), chr(39)*2)}'; "
+        "if($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){"
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Console]::Write($d.SelectedPath)}"
+    )
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoLogo", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        )
+        return (result.stdout or "").strip()
+    except Exception:
+        logging.exception("No se pudo abrir el selector de carpetas")
+        return ""
+
+
+def font(size, bold=False, symbol=False):
+    windir = os.environ.get("WINDIR", r"C:\\Windows")
+    if symbol:
+        names = ["seguisym.ttf", "seguiemj.ttf", "arial.ttf"]
+    elif bold:
+        names = ["seguisb.ttf", "arialbd.ttf"]
+    else:
+        names = ["segoeui.ttf", "arial.ttf"]
+    for name in names:
+        try:
+            return ImageFont.truetype(os.path.join(windir, "Fonts", name), size)
+        except Exception:
+            continue
+    # Fallback util para pruebas en otros sistemas; en Windows se usa Segoe UI.
+    fallback = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    try:
+        return ImageFont.truetype(fallback, size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+F_MICRO = font(9)
+F_TINY = font(10)
+F_SMALL = font(12)
+F_MED = font(15)
+F_DATE = font(19, True)
+F_TIME = font(88, True)
+F_TIME_12 = font(78, True)
+F_AMPM = font(17, True)
+F_TRACK = font(16, True)
+F_ARTIST = font(12)
+F_SETTING = font(13)
+F_SETTING_VALUE = font(13, True)
+F_NAV = font(9, True)
+F_PAGE_TITLE = font(20, True)
+F_LABEL = font(10, True)
+F_VALUE = font(15, True)
+F_VALUE_BIG = font(30, True)
+F_SUBTITLE = font(13)
+F_CLOCK_SMALL = font(18, True)
+
+
+MONTHS = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
+DAYS = ["LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"]
+
+
+def format_time(value, settings):
+    if settings["time_format"] == "12h":
+        fmt = "%I:%M:%S" if settings["show_seconds"] else "%I:%M"
+        return value.strftime(fmt).lstrip("0"), value.strftime("%p")
+    fmt = "%H:%M:%S" if settings["show_seconds"] else "%H:%M"
+    return value.strftime(fmt), ""
+
+
+def fit_text(draw, text, fnt, max_width):
+    text = str(text or "").strip()
+    if draw.textbbox((0, 0), text, font=fnt)[2] <= max_width:
+        return text
+    ellipsis = "..."
+    while text and draw.textbbox((0, 0), text + ellipsis, font=fnt)[2] > max_width:
+        text = text[:-1]
+    return text.rstrip() + ellipsis if text else ellipsis
+
+
+def center_text(draw, text, y, fnt, fill, center_x=W // 2):
+    box = draw.textbbox((0, 0), text, font=fnt)
+    width = box[2] - box[0]
+    draw.text((center_x - width // 2, y), text, font=fnt, fill=fill)
+
+
+# ------------------ Protocolo Turing Rev-A: no modificar ------------------
+def detect_port():
+    for port in list_ports.comports():
+        if port.serial_number == SERIAL_ID or (port.vid == VID and port.pid == PID):
+            return port.device
+    return None
+
+
+def command_packet(cmd, x=0, y=0, ex=0, ey=0):
+    return bytes([
+        (x >> 2) & 255,
+        (((x & 3) << 6) + (y >> 4)) & 255,
+        (((y & 15) << 4) + (ex >> 6)) & 255,
+        (((ex & 63) << 2) + (ey >> 8)) & 255,
+        ey & 255,
+        cmd & 255,
+    ])
+
+
+def orientation_packet(orientation=2):
+    # Exactamente el paquete horizontal que dio los cuatro cuadrantes correctos.
+    if orientation == 2:
+        width, height = 480, 320
+    elif orientation == 0:
+        width, height = 320, 480
+    else:
+        raise ValueError("Orientacion no admitida")
+    packet = bytearray(16)
+    packet[5] = 121
+    packet[6] = orientation + 100
+    packet[7] = (width >> 8) & 255
+    packet[8] = width & 255
+    packet[9] = (height >> 8) & 255
+    packet[10] = height & 255
+    return bytes(packet)
+
+
+def rgb565_le(image):
+    """Convierte RGB a RGB565 little-endian con operaciones Pillow en C.
+
+    Los campos de bits que se combinan no se solapan; ImageChops.add produce
+    el mismo OR que la formula original, sin iterar pixel a pixel en Python.
+    """
+    working = image if image.mode == "RGB" else image.convert("RGB")
+    owned_working = working is not image
+    resources = []
+    try:
+        from PIL import ImageChops
+        red, green, blue = working.split()
+        resources.extend((red, green, blue))
+
+        red_hi = red.point(_RGB565_R_HI)
+        resources.append(red_hi)
+        red.close()
+
+        green_hi = green.point(_RGB565_G_HI)
+        green_lo = green.point(_RGB565_G_LO)
+        resources.extend((green_hi, green_lo))
+        green.close()
+
+        blue_lo = blue.point(_RGB565_B_LO)
+        resources.append(blue_lo)
+        blue.close()
+
+        high = ImageChops.add(red_hi, green_hi)
+        resources.append(high)
+        red_hi.close()
+        green_hi.close()
+
+        low = ImageChops.add(green_lo, blue_lo)
+        resources.append(low)
+        green_lo.close()
+        blue_lo.close()
+
+        packed = Image.merge("LA", (low, high))
+        resources.append(packed)
+        return packed.tobytes()  # L=byte bajo; A=byte alto: little-endian.
+    except Exception:
+        # Compatibilidad con compilaciones Pillow sin ImageChops/point compatible.
+        out = bytearray(W * H * 2)
+        offset = 0
+        for red, green, blue in working.getdata():
+            pixel = ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3)
+            out[offset] = pixel & 255
+            out[offset + 1] = (pixel >> 8) & 255
+            offset += 2
+        return bytes(out)
+    finally:
+        for obj in resources:
+            try: obj.close()
+            except Exception: pass
+        if owned_working:
+            try: working.close()
+            except Exception: pass
+
+
+class TuringDisplay:
+    def __init__(self):
+        self.ser = None
+        self.port = None
+
+    def connect(self, brightness):
+        port = detect_port()
+        if not port:
+            return False
+        try:
+            # Parametros de la prueba fisica exitosa: 115200 + RTS/CTS.
+            self.ser = serial.Serial(port, BAUD, timeout=1, write_timeout=8, rtscts=True)
+            self.port = port
+            time.sleep(0.25)
+            self.ser.write(bytes([69] * 6))
+            response = self.ser.read(6)  # HELLO no es obligatorio en este modelo.
+            self.ser.reset_input_buffer()
+            logging.info("Conectado a %s; HELLO=%s", port, response.hex() or "sin respuesta")
+            self.ser.write(orientation_packet(2))
+            self.ser.flush()
+            time.sleep(0.15)
+            self.set_brightness(brightness)
+            time.sleep(0.1)
+            return True
+        except Exception:
+            logging.exception("No se pudo abrir/inicializar la pantalla")
+            self.close()
+            return False
+
+    def set_brightness(self, percent):
+        if not self.ser or not self.ser.is_open:
+            return
+        percent = max(5, min(100, int(percent)))
+        absolute = int(255 - ((percent / 100) * 255))
+        self.ser.write(command_packet(110, absolute, 0, 0, 0))
+        self.ser.flush()
+
+    def show_image(self, image):
+        if not self.ser or not self.ser.is_open:
+            raise RuntimeError("Pantalla desconectada")
+        # draw_xmb ya entrega RGB 480x320; evita una conversion y resize duplicados.
+        work = image
+        owned = False
+        if work.mode != "RGB":
+            work = work.convert("RGB")
+            owned = True
+        if work.size != (480, 320):
+            resized = work.resize((480, 320))
+            if owned:
+                work.close()
+            work = resized
+            owned = True
+        try:
+            started = time.perf_counter()
+            convert_started = started
+            payload = rgb565_le(work)
+            convert_ms = (time.perf_counter() - convert_started) * 1000.0
+            self.ser.write(command_packet(197, 0, 0, 479, 319))
+            chunk_size = 480 * 8  # 3840 bytes por bloque; valor exacto de la prueba fisica validada.
+            view = memoryview(payload)
+            for pos in range(0, len(view), chunk_size):
