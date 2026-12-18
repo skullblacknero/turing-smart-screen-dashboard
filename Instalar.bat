@@ -24,10 +24,17 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [1/5] Reconstruyendo el codigo fuente...
-py -3.11 build_source.py
-if errorlevel 1 (
-  echo ERROR: no se pudo reconstruir main.py desde source.
+if exist "%ROOT%build_source.py" (
+  echo [1/5] Reconstruyendo el codigo fuente...
+  py -3.11 build_source.py
+  if errorlevel 1 (
+    echo ERROR: no se pudo reconstruir main.py desde source.
+    pause
+    exit /b 1
+  )
+)
+if not exist "%ROOT%main.py" (
+  echo ERROR: no se encontro main.py. Ejecuta Preparar_Repositorio.bat.
   pause
   exit /b 1
 )
@@ -44,6 +51,7 @@ copy /Y "%ROOT%Diagnostico_Multimedia.bat" "%BASE%\Diagnostico_Multimedia.bat" >
 copy /Y "%ROOT%Tapa_cerrada_ON.bat" "%BASE%\Tapa_cerrada_ON.bat" >nul
 copy /Y "%ROOT%Tapa_cerrada_OFF.bat" "%BASE%\Tapa_cerrada_OFF.bat" >nul
 copy /Y "%ROOT%Atajos.txt" "%BASE%\Atajos.txt" >nul
+if exist "%ROOT%VERSION.txt" copy /Y "%ROOT%VERSION.txt" "%BASE%\VERSION.txt" >nul
 if not exist "%BASE%\Fotos" mkdir "%BASE%\Fotos"
 if not exist "%BASE%\Recordatorios" mkdir "%BASE%\Recordatorios"
 
