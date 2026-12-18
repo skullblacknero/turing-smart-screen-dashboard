@@ -1,0 +1,78 @@
+name: Build Windows package and publish release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Rebuild complete source
+        run: python build_source.py
+
+      - name: Verify Python syntax
+        run: python -m py_compile main.py diagnostico_multimedia.py
+
+      - name: Assemble portable installer ZIP
+        id: package
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "PSP_Turing_Panel_7.0.22"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $files = @(
+            "main.py",
+            "Instalar.bat",
+            "requirements.txt",
+            "Diagnostico_Pantalla.bat",
+            "Diagnostico_Multimedia.bat",
+            "diagnostico_multimedia.py",
+            "Tapa_cerrada_ON.bat",
+            "Tapa_cerrada_OFF.bat",
+            "energia_tapa.ps1",
+            "Atajos.txt",
+            "VERSION.txt",
+            "README.md"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file)) { throw "Missing package file: $file" }
+            Copy-Item -LiteralPath $file -Destination $stage
+          }
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "Fotos") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "Recordatorios") | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP "PSP_Turing_Panel_7.0.22_Windows.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal
+          "package_path=$zip" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v7.0.22
+          name: PSP Turing Panel 7.0.22
+          body: |
+            Windows package for the Turing Smart Screen 3.5-inch (480×320).
+
+            - Reconnect retry for an unplugged/replugged USB display.
+            - Photo folder rescanned every four seconds while slideshow is active.
+            - Immersive photo view with compact clock footer.
+            - Spanish / English interface with Ctrl+0.
+
+            Reconnect behavior has local simulated checks; physical verification on the target Windows PC and display is still required.
+          files: ${{ steps.package.outputs.package_path }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
