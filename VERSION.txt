@@ -1,0 +1,3 @@
+PSP Turing Dashboard Eco 7 Ultra
+Version 7.0.22
+USB reconnection retry and live photo-folder refresh.
