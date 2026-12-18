@@ -1,0 +1,250 @@
+    if _BACKGROUND_CACHE is None:
+        image = Image.new("RGB", (W, H), BG)
+        draw = localized_draw(image)
+        for y in range(H):
+            value = int(12 + y * 0.018)
+            draw.line((0, y, W, y), fill=(value, value + 1, value + 3))
+        draw.arc((-160, 38, 260, 450), 205, 335, fill=(36, 39, 45), width=2)
+        draw.arc((175, -205, 650, 330), 35, 150, fill=(31, 34, 40), width=2)
+        draw.arc((230, 120, 625, 520), 185, 300, fill=(27, 29, 34), width=2)
+        _BACKGROUND_CACHE = image
+    return _BACKGROUND_CACHE.copy()
+
+
+def draw_header(image, page):
+    draw = localized_draw(image)
+    labels = ["RELOJ", "MUSICA", "SISTEMA", "CPU/RAM", "RED", "AJUSTES"]
+    widths = [65, 75, 75, 85, 55, 75]
+    x = 10
+    for idx, (label, width) in enumerate(zip(labels, widths)):
+        if idx == page:
+            draw.rounded_rectangle((x, 5, x + width - 4, 25), radius=5, fill=(67, 71, 79), outline=(135, 139, 147), width=1)
+            color = WHITE
+        else:
+            color = MUTED
+        box = draw.textbbox((0, 0), label, font=F_NAV)
+        tw = box[2] - box[0]
+        draw.text((x + (width - 4 - tw) // 2, 10), label, font=F_NAV, fill=color)
+        x += width
+    draw.line((12, 31, 468, 31), fill=LINE, width=1)
+
+
+def card(draw, xy, label, value, sub="", value_font=F_VALUE):
+    x1, y1, x2, y2 = xy
+    draw.rounded_rectangle(xy, radius=8, fill=CARD, outline=(58, 62, 70), width=1)
+    draw.text((x1 + 10, y1 + 6), label.upper(), font=F_LABEL, fill=MUTED)
+    main = fit_text(draw, value, value_font, x2 - x1 - 20)
+    draw.text((x1 + 10, y1 + 22), main, font=value_font, fill=WHITE)
+    if sub:
+        draw.text((x1 + 10, y2 - 16), fit_text(draw, sub, F_MICRO, x2 - x1 - 20), font=F_MICRO, fill=SILVER)
+
+
+def draw_footer(draw, text="CTRL+ALT+1-6  CAMBIAR MENU   ESC  RELOJ"):
+    draw.line((12, 289, 468, 289), fill=LINE, width=1)
+    draw.text((15, 298), fit_text(draw, text, F_MICRO, 450), font=F_MICRO, fill=MUTED)
+
+
+def draw_clock_page(settings, now=None):
+    if now is None:
+        now = datetime.now()
+    image = draw_background()
+    draw_header(image, 0)
+    draw = localized_draw(image)
+    date_text = f"{DAYS[now.weekday()]}, {now.day:02d} {MONTHS[now.month - 1]} {now.year}"
+    center_text(draw, date_text, 64, F_DATE, WHITE)
+    time_text, ampm = format_time(now, settings)
+    time_font = F_TIME_12 if settings["time_format"] == "12h" else F_TIME
+    box = draw.textbbox((0, 0), time_text, font=time_font)
+    tw = box[2] - box[0]
+    if ampm:
+        am_box = draw.textbbox((0, 0), ampm, font=F_AMPM)
+        total = tw + 12 + (am_box[2] - am_box[0])
+        x = (W - total) // 2
+        draw.text((x, 105), time_text, font=time_font, fill=WHITE)
+        draw.text((x + tw + 12, 160), ampm, font=F_AMPM, fill=SILVER)
+    else:
+        center_text(draw, time_text, 101, time_font, WHITE)
+    draw.line((50, 218, 430, 218), fill=LINE, width=1)
+    center_text(draw, "FECHA Y HORA DEL EQUIPO", 233, F_SUBTITLE, SILVER)
+    center_text(draw, "PULSA 2 PARA MUSICA  ·  3 PARA SISTEMA", 260, F_MICRO, MUTED)
+    draw_footer(draw)
+    return image
+
+
+def draw_music_page(media_info, settings):
+    image = draw_background()
+    draw_header(image, 1)
+    draw = localized_draw(image)
+    draw.text((18, 45), "REPRODUCCION ACTUAL", font=F_LABEL, fill=MUTED)
+    if not settings["show_media"]:
+        title, artist, state = "MUSICA DESACTIVADA", "Activa la opcion en Ajustes", "OFF"
+    else:
+        title = media_info.get("title") or "REPRODUCE MUSICA EN BRAVE"
+        artist = media_info.get("artist") or "Esperando metadatos de Windows"
+        state = media_info.get("status", "NONE")
+    # Icono de disco compacto, simple y de bajo coste grafico.
+    draw.ellipse((194, 67, 286, 159), outline=(105, 110, 119), width=3)
+    draw.ellipse((226, 99, 254, 127), outline=(75, 80, 89), width=2)
+    draw.ellipse((237, 110, 243, 116), fill=SILVER)
+    center_text(draw, fit_text(draw, title, F_PAGE_TITLE, 440), 170, F_PAGE_TITLE, WHITE)
+    center_text(draw, fit_text(draw, artist, F_SUBTITLE, 430), 202, F_SUBTITLE, SILVER)
+    state_label = {"PLAYING": "REPRODUCIENDO", "PAUSED": "PAUSADO", "STOPPED": "DETENIDO", "NONE": "SIN SESION MULTIMEDIA", "OFF": "OCULTO"}.get(state, "SESION DETECTADA")
+    center_text(draw, state_label, 231, F_SMALL, WHITE if state == "PLAYING" else MUTED)
+    # Controles indicados de forma visible. Los atajos usan las teclas multimedia globales.
+    draw.rounded_rectangle((55, 250, 145, 279), radius=7, fill=CARD, outline=LINE)
+    draw.rounded_rectangle((195, 250, 285, 279), radius=7, fill=CARD, outline=LINE)
+    draw.rounded_rectangle((335, 250, 425, 279), radius=7, fill=CARD, outline=LINE)
+    center_text(draw, "B  ANTERIOR", 258, F_MICRO, WHITE, 100)
+    center_text(draw, "ESPACIO  PLAY", 258, F_MICRO, WHITE, 240)
+    center_text(draw, "N  SIGUIENTE", 258, F_MICRO, WHITE, 380)
+    draw_footer(draw, "CTRL+ALT+B  ANTERIOR   ESPACIO  PLAY/PAUSA   N  SIGUIENTE")
+    return image
+
+
+def _directory_size_bytes(path):
+    """Calcula el tamaño instalado sin seguir enlaces; se ejecuta al entrar a Sistema."""
+    total = 0
+    try:
+        for root, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if d not in (".git",)]
+            for name in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, name))
+                except (OSError, PermissionError):
+                    continue
+    except (OSError, PermissionError):
+        pass
+    return total
+
+
+class SystemMonitor:
+    """Lee datos basicos con APIs de Windows; solo esta activo en Juego/Sistema y refresca cada 30 segundos."""
+    class _MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
+
+    class _FILETIME(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", ctypes.c_ulong), ("dwHighDateTime", ctypes.c_ulong)]
+
+    class _PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.wintypes.DWORD),
+            ("PageFaultCount", ctypes.wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+        self._info = {
+            "hostname": platform.node() or "EQUIPO", "windows": "WINDOWS", "build": "",
+            "cpu_name": "PROCESADOR", "gpu_name": "ADAPTADOR GRAFICO", "cores": os.cpu_count() or 1,
+            "ram_total": 0, "ram_used": 0, "ram_percent": 0,
+            "disk_total": 0, "disk_free": 0, "disk_percent": 0,
+            "cpu_percent": 0, "uptime": "--", "ipv4": "Buscando...", "wifi": "Buscando...",
+            "app_ram_mb": 0.0, "app_cpu_percent": 0.0, "install_size_bytes": 0,
+            "version": 0,
+        }
+        self._cpu_last = None
+        self._process_cpu_last = None
+        self._last_wifi = 0.0
+        # Lecturas estaticas y recorrido de disco bajo demanda: no se ejecutan al abrir Inicio.
+        self._static_details = None
+        self._install_size_bytes = 0
+
+    @staticmethod
+    def _filetime_value(value):
+        return (int(value.dwHighDateTime) << 32) | int(value.dwLowDateTime)
+
+    def _cpu_usage(self):
+        if os.name != "nt":
+            return 0
+        idle, kernel, user = self._FILETIME(), self._FILETIME(), self._FILETIME()
+        if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return 0
+        sample = (self._filetime_value(idle), self._filetime_value(kernel) + self._filetime_value(user))
+        previous = self._cpu_last
+        self._cpu_last = sample
+        if previous is None:
+            return 0
+        idle_delta = sample[0] - previous[0]
+        total_delta = sample[1] - previous[1]
+        if total_delta <= 0:
+            return 0
+        return max(0, min(100, round(100 * (total_delta - idle_delta) / total_delta)))
+
+    def _process_stats(self):
+        """RAM del proceso y CPU normalizada; usa APIs nativas, sin psutil."""
+        if os.name != "nt":
+            return 0.0, 0.0
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            handle = kernel32.GetCurrentProcess()
+            counters = self._PROCESS_MEMORY_COUNTERS_EX()
+            counters.cb = ctypes.sizeof(counters)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            get_memory = psapi.GetProcessMemoryInfo
+            get_memory.argtypes = [ctypes.c_void_p, ctypes.POINTER(self._PROCESS_MEMORY_COUNTERS_EX), ctypes.wintypes.DWORD]
+            get_memory.restype = ctypes.wintypes.BOOL
+            ok = get_memory(handle, ctypes.byref(counters), counters.cb)
+            app_ram_mb = (float(counters.WorkingSetSize) / (1024.0 * 1024.0)) if ok else 0.0
+
+            creation, exit_time = self._FILETIME(), self._FILETIME()
+            kernel, user = self._FILETIME(), self._FILETIME()
+            cpu_percent = 0.0
+            get_times = kernel32.GetProcessTimes
+            get_times.argtypes = [ctypes.c_void_p, ctypes.POINTER(self._FILETIME), ctypes.POINTER(self._FILETIME), ctypes.POINTER(self._FILETIME), ctypes.POINTER(self._FILETIME)]
+            get_times.restype = ctypes.wintypes.BOOL
+            if get_times(handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(kernel), ctypes.byref(user)):
+                cpu_100ns = self._filetime_value(kernel) + self._filetime_value(user)
+                now_mono = time.monotonic()
+                previous = self._process_cpu_last
+                self._process_cpu_last = (cpu_100ns, now_mono)
+                if previous is not None:
+                    elapsed = max(0.001, now_mono - previous[1])
+                    cpu_seconds = max(0, cpu_100ns - previous[0]) / 10_000_000.0
+                    logical = max(1, os.cpu_count() or 1)
+                    cpu_percent = max(0.0, min(100.0, (cpu_seconds / elapsed) * 100.0 / logical))
+            return round(app_ram_mb, 1), round(cpu_percent, 1)
+        except Exception:
+            logging.exception("No se pudieron medir RAM/CPU del panel")
+            return 0.0, 0.0
+
+    def _memory(self):
+        if os.name != "nt":
+            return 0, 0, 0
+        status = self._MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return 0, 0, 0
+        total = int(status.ullTotalPhys)
+        available = int(status.ullAvailPhys)
+        used = max(0, total - available)
+        percent = round(100 * used / total) if total else 0
+        return total, used, percent
+
+    def _windows_details(self):
+        product, display_version, build = "WINDOWS", "", ""
+        cpu_name = platform.processor() or "PROCESADOR"
+        gpu_name = "No detectada"
+        if os.name == "nt":
+            try:
+                import winreg
+                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                product, _ = winreg.QueryValueEx(key, "ProductName")
+                try: display_version, _ = winreg.QueryValueEx(key, "DisplayVersion")
